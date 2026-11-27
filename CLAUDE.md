@@ -6,3 +6,10 @@ Read `docs/PLAN.md` before starting work: it holds the stack, gameplay design, m
 - When a decision changes, add a row to the decision log there instead of only mentioning it in chat.
 - The references come from an existing pickleball game: borrow the mood only. Characters, HUD, scoreboard, city layout and names must be original.
 - Keep `src/game/` free of Three.js imports so game logic stays testable and reusable on a server.
+
+## Commands
+
+- `npm run dev` — dev server on port 5190 (`?debug` adds an orbit camera; `window.__rb` exposes state)
+- `npm test` / `npm run typecheck` / `npm run build`
+- `npm run assets:blockout` — rebuilds the rooftop GLB headless with Blender. Sizes and colours live in `shared/court.json`; edit them there, never in only one side.
+- Blender skills in `.claude/skills/` assume Blender MCP; here Blender runs headless from scripts in `blender/`, so use the skills for guidance and apply them through those scripts.

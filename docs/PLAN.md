@@ -171,7 +171,7 @@ Aturan main: `src/game/` tidak boleh import Three.js. Semua logika (fisika, atur
 
 Centang kalau sudah selesai.
 
-- [ ] **M0 – Fondasi:** setup Vite + TS + Three.js + Vitest, pipeline Blender → GLB (satu script contoh berjalan), blockout rooftop dan lapangan, kamera siaran.
+- [x] **M0 – Fondasi:** setup Vite + TS + Three.js + Vitest, pipeline Blender → GLB (satu script contoh berjalan), blockout rooftop dan lapangan, kamera siaran. *(Selesai 2026-11-28: `blender/build_blockout.py` → `public/assets/rooftop_blockout.glb`, pemain placeholder bisa digerakkan, cahaya matahari realtime sementara sampai bake di M3.)*
 - [ ] **M1 – Rally:** fisika kok, gerak pemain, 2 jenis pukulan, timing PERFECT, bayangan kok + lingkaran titik jatuh + trail. Bisa rally lawan "dinding".
 - [ ] **M2 – Match:** servis, skor, aturan, pindah sisi, AI 3 level. → **Game sudah bisa dimainkan.**
 - [ ] **M3 – Look:** modeling semua properti di Blender, bake lightmap, gobo daun, post-processing, skyline kota. → **Tampilan setara referensi.**
@@ -219,3 +219,6 @@ Centang kalau sudah selesai.
 | 2026-11-28 | Golden hour **tetap** (bukan siklus sore→malam) karena cahayanya di-bake. Senja/malam jadi varian di fase 2 |
 | 2026-11-28 | Kamera siaran tetap, 3 tombol (Shift / Z / X), default sampai 11 poin, vs AI dulu, online di fase 2 |
 | 2026-11-28 | Repo terpisah: `rooftop-badminton` |
+| 2026-11-28 | Ukuran dan warna disimpan di `shared/court.json`, dibaca oleh TypeScript dan script Blender, jadi game dan aset tidak pernah beda ukuran |
+| 2026-11-28 | Skill Blender dari `arjun988/blender-skills` (MIT), 26 skill yang relevan, disalin ke `.claude/skills/`. Skill-nya ditulis untuk Blender MCP; di sini dipakai sebagai panduan, sedangkan eksekusinya lewat script headless. `kevinbadi/blender-skills` tidak dipakai (fokus video produk, butuh addon MCP + API Meshy, tanpa lisensi) |
+| 2026-11-28 | Dev server di port **5190** (5180 dipakai proyek lain) |

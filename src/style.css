@@ -1,0 +1,72 @@
+:root {
+  --cream: #f6ead3;
+  --terracotta: #c26a44;
+  --brown: #6e3f26;
+  --sky: #f4cf98;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--sky);
+  font-family: 'Fredoka', system-ui, sans-serif;
+  color: var(--brown);
+}
+
+#game {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+}
+
+#loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  font-weight: 700;
+  background: var(--sky);
+}
+
+#loading[hidden] {
+  display: none;
+}
+
+.hint {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 6px;
+  border-radius: 999px;
+  background: var(--cream);
+  border: 3px solid var(--brown);
+  font-weight: 700;
+  font-size: 15px;
+  box-shadow: 0 3px 0 var(--brown);
+}
+
+.pill kbd {
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--terracotta);
+  color: var(--cream);
+}
