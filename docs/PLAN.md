@@ -1,0 +1,221 @@
+# Rooftop Badminton — Plan
+
+Game badminton casual 3D di browser. Lapangannya ada di atap gedung, waktunya sore (golden hour), dengan pemandangan kota.
+
+> Dokumen ini sumber kebenaran untuk arah proyek. Kalau ada keputusan yang berubah, update di sini (bagian **Log keputusan** di bawah), jadi bisa dilanjut dari PC mana pun.
+
+---
+
+## 1. Referensi visual
+
+Gambar ada di [`docs/reference/`](reference/):
+
+| File | Isi |
+|---|---|
+| `01-perfect-hit.png` | Kamera di belakang pemain, teks "PERFECT!", penonton, bendera segitiga |
+| `02-flip-scoreboard.png` | Close-up papan skor flip (papan teal, rel oranye, kaki kayu A-frame) |
+| `03-hud-wide.png` | Wide shot: skyline, lampu string, kursi wasit, HUD skor + petunjuk tombol |
+| `04-court-overview.png` | Overview lapangan, payung, tandon air, boombox |
+
+**Penting:** referensinya dari game **pickleball** yang sudah ada (bola berlubang, tombol DRIVE/DINK). Yang kita ambil cuma **vibe**-nya: palet, cahaya, dan jenis properti rooftop. Karakter, HUD, papan skor, layout kota, dan nama semuanya **desain kita sendiri**. Jangan menyalin UI, karakter, atau aset referensi satu per satu.
+
+### Ciri visual yang dikejar
+- **Cahaya:** matahari rendah dari samping, bayangan panjang dan lembut, bayangan daun dan payung jatuh di lantai, sudut-sudut agak gelap (ambient occlusion), tone hangat agak pudar.
+- **Palet:** teal `#2f6f68`-an, terakota `#c0643f`-an, krem, pasir. Gedung warnanya pink-beige dengan jendela kuning yang menyala. *(Kode warna masih perkiraan, nanti dikunci di M3.)*
+- **Karakter:** chibi kayak mainan vinyl, kepala besar, topi.
+- **Properti:** tandon air, rumah tangga dengan pintu teal berjendela bulat, lampu string, bendera segitiga (oranye/teal/krem), payung, unit AC, pot terakota dengan tanaman, boombox, peti kayu, kursi wasit, papan skor flip, penonton yang duduk/berdiri di pinggir.
+- **Kota:** beberapa lapis gedung bergaya (kubah, menara jam, tandon air di atap), makin jauh makin pudar oleh kabut hangat, ada burung terbang.
+- **Kamera:** tetap, agak tinggi di belakang pemain, gaya siaran TV.
+- **HUD:** pil skor di tengah atas dengan potret bulat kedua pemain, font tebal membulat dengan outline, petunjuk tombol berbentuk pil di kanan bawah.
+
+Hampir 70% kesan "mahal" di referensi datang dari **cahaya yang di-bake**, bukan dari detail modelnya. Stack di bawah dipilih dengan fokus ke situ.
+
+---
+
+## 2. Stack
+
+| Bagian | Pilihan | Alasan |
+|---|---|---|
+| Engine | **Three.js + TypeScript + Vite** (vanilla, tanpa React) | Jalan di browser, cocok buat portofolio, sama dengan proyek Chef Intern |
+| Aset 3D | **Blender lewat script Python**, dijalankan headless (`blender -b -P script.py`) | Scene bisa dibuat ulang dari kode dan versinya tercatat di git |
+| Pencahayaan | **Lightmap di-bake pakai Cycles** untuk semua yang diam. Satu directional light realtime cuma buat bayangan objek yang bergerak | Satu-satunya cara dapet cahaya selembut referensi dengan tetap 60 fps |
+| Bayangan daun/payung | Tekstur "gobo" yang diproyeksikan ke lantai (di-bake atau decal) | Murah dan efeknya persis kayak referensi |
+| Post-processing | `postprocessing` (pmndrs) + **N8AO**, bloom tipis buat lampu, tone mapping AgX, color grading hangat (LUT), vignette | Bikin hasil akhir terasa hangat |
+| Kompresi aset | `@gltf-transform/cli` (meshopt + tekstur KTX2) | File kecil, cepat dimuat di HP |
+| Fisika | **Ditulis sendiri**, tanpa physics engine | Lintasan kok cukup pakai rumus gaya hambat. Rapier/Cannon cuma nambah beban |
+| Animasi | Rig chibi di Blender → GLB → `THREE.AnimationMixer` | |
+| HUD/menu | HTML + CSS overlay. Font Google seperti **Lilita One** atau **Fredoka**, outline tebal lewat `paint-order` / `-webkit-text-stroke` | Gampang dibikin bubbly |
+| Test | **Vitest** buat fisika, aturan, skor, dan AI | Logika game bisa dicek tanpa browser |
+| Deploy | Cloudflare (static assets). Fase 2: Worker + Durable Object untuk online | |
+
+**Yang tidak dipakai, dan alasannya:** Unity/Godot (build web-nya berat dan lambat dimuat), React Three Fiber (cuma satu scene, nggak butuh UI React), physics engine (berlebihan untuk satu kok).
+
+---
+
+## 3. Gameplay
+
+### Kamera
+Kamera siaran tetap di belakang sisi pemain, agak tinggi (kurang lebih 6–7 m di atas lantai, 9–10 m di belakang garis belakang, FOV ~40°). Cuma geser sedikit ke kiri-kanan mengikuti pemain. Lawan ada di seberang net.
+
+### Kontrol (keyboard)
+| Tombol | Aksi |
+|---|---|
+| `WASD` / panah | Gerak |
+| `Shift` | Lari / dash |
+| `Z` | **Pukulan keras.** Kalau kok tinggi di atas kepala → smash (dengan lompatan). Kalau rendah atau di belakang → clear tinggi ke belakang lapangan lawan |
+| `X` | **Pukulan halus.** Kalau dekat net → net shot. Kalau jauh → drop yang jatuh dekat net lawan |
+| Arah gerak saat memukul | Mengarahkan kok ke kiri/kanan |
+
+Kontrol sentuh (M6): joystick virtual + 2 tombol besar.
+
+### Timing
+- Ada **jendela pukul** ketika kok masuk ke bola jangkauan di sekitar pemain.
+- Di tengah jendela → **PERFECT**: kok lebih cepat dan lebih akurat, ada efek teks dan partikel.
+- Di pinggir jendela → pukulan lemah atau melenceng, kok bisa out.
+- **Magnet kecil:** pemain otomatis bergeser sedikit ke arah kok saat ayun, supaya terasa casual. Kekuatannya di-tuning lewat playtest.
+
+### Fisika kok
+- Gaya hambat kuadrat: `a = g − k·|v|·v`, dengan `k = g / vt²`. Kecepatan terminal `vt ≈ 6.7 m/s`, jadi `k ≈ 0.22 /m`.
+- Hasilnya kok melambat tajam lalu jatuh hampir tegak lurus. Ini yang bikin rasanya badminton, bukan tenis.
+- Integrasi dengan fixed timestep (misalnya 120 Hz) supaya deterministik. Simulasi yang sama dipakai AI untuk memprediksi titik jatuh, dan nanti dipakai di mode online.
+- Kecepatan pukul dikecilkan dari dunia nyata (smash asli bisa >80 m/s) biar tetap bisa dibaca mata. Angkanya di-tuning.
+- Kok selalu berorientasi ke arah geraknya (gabus di depan).
+- Tabrakan: lantai (rally selesai), net (kok jatuh di sisi pemukul), batas lapangan untuk menentukan in/out.
+
+### Membaca posisi kok
+Dari kamera jauh, kedalaman susah dibaca. Wajib ada:
+- **Bayangan kok di lantai** (blob gelap yang selalu tepat di bawah kok)
+- **Lingkaran titik jatuh** yang muncul saat kok mulai turun
+- **Trail** tipis di belakang kok
+
+### Lapangan
+- Ukuran badminton ganda **13.40 × 6.10 m** (single 5.18 m). Footprint-nya kebetulan sama dengan lapangan pickleball di referensi.
+- Garis servis pendek 1.98 m dari net. Area antara net dan garis servis pendek berwarna **terakota**, sisanya **teal**. Garis putih.
+- Net **1.55 m** di tiang (1.524 m di tengah), jadi tiangnya lebih tinggi dari referensi.
+- MVP: **single**. Ganda di fase 2.
+
+### Aturan
+- Rally point. **Default sampai 11**, opsi sampai 21. Selisih 2, maksimal 15 (atau 30 untuk mode 21).
+- Servis dari kotak kanan saat skor server genap, kiri saat ganjil. Servis harus di bawah pinggang (cukup dicek tinggi kontak).
+- Best of 1 atau best of 3, dipilih di menu.
+
+### AI lawan
+- Memakai simulasi kok yang sama untuk memprediksi titik jatuh, lalu bergerak ke sana.
+- Level Easy / Normal / Hard dibedakan lewat: waktu reaksi, kecepatan gerak, peluang PERFECT, variasi pilihan pukulan, dan seberapa sering sengaja salah posisi.
+
+---
+
+## 4. Scene rooftop
+
+- **Lantai atap:** beton krem/pasir dengan sedikit noda.
+- **Dinding pembatas** setinggi pinggang di keempat sisi, dengan tutup bulat di atasnya.
+- **Properti:** tandon air di kaki besi, rumah tangga dengan pintu teal, 2–3 tiang lampu string, bendera segitiga melintang di belakang lapangan lawan, payung + meja kecil, unit AC, pot terakota dengan tanaman, boombox di atas peti, kursi wasit, papan skor flip.
+- **Penonton:** 15–20 karakter dari satu rig dengan variasi warna kulit, baju, dan topi. Duduk atau berdiri di pinggir. Animasi idle dan sorak saat ada poin.
+- **Kota:** 3 lapis.
+  1. Dekat: gedung bermodel dengan detail (jendela, tandon air, antena)
+  2. Tengah: blok sederhana dengan instancing
+  3. Jauh: kartu siluet / impostor
+  - Jendela menyala lewat tekstur emissive.
+  - Kabut hangat makin tebal ke arah jauh.
+  - Langit: gradasi krem-oranye dengan awan tipis.
+  - Burung lewat sesekali.
+- **Cahaya:** matahari rendah dari kiri belakang (mengikuti arah bayangan di referensi), di-bake ke lightmap. Lampu string = emissive + bloom tipis.
+
+---
+
+## 5. HUD & UI
+
+Semua desain sendiri, cuma mengikuti gaya umum referensi (hangat, bubbly, tebal).
+- **Pil skor** di tengah atas dengan potret bulat pemain dan lawan, plus penanda siapa yang servis.
+- **Papan skor flip 3D** di dalam scene yang ikut berganti angka dengan animasi flip.
+- **Petunjuk tombol** berbentuk pil di kanan bawah.
+- **Teks pukulan:** "PERFECT!", "SMASH!", "NICE!" yang memantul di atas net.
+- **Menu:** judul, pilih mode (vs AI + level), pilih panjang match, setting grafis.
+- **Layar hasil** di akhir match.
+
+---
+
+## 6. Game feel & audio
+
+- **Hit-stop** 50–80 ms saat smash PERFECT.
+- **Slow-mo** singkat saat match point.
+- Kamera shake kecil saat smash.
+- Partikel bulu saat kok dipukul keras.
+- Suara: pukulan (beda untuk halus/keras/perfect), sepatu, kok jatuh, penonton bersorak, ambience kota (klakson jauh, angin, burung), musik santai lo-fi.
+
+---
+
+## 7. Struktur repo (rencana)
+
+```
+rooftop-badminton/
+  blender/            # script Python Blender: build scene, properti, karakter, bake, export
+  public/assets/      # GLB + lightmap hasil export (yang sudah dikompres)
+  src/
+    game/             # logika murni, tanpa Three.js: shuttle, court, rules, match, ai  (di-test Vitest)
+    render/           # scene, kamera, lighting, post-processing, kota, loader aset
+    entities/         # player, tampilan kok, penonton, papan skor
+    ui/               # HUD, menu, CSS
+    input/            # keyboard + sentuh
+    audio/
+  docs/
+    PLAN.md           # dokumen ini
+    reference/        # gambar referensi
+```
+
+Aturan main: `src/game/` tidak boleh import Three.js. Semua logika (fisika, aturan, AI) di sana supaya bisa di-test dan dipakai ulang oleh server di mode online.
+
+---
+
+## 8. Milestone
+
+Centang kalau sudah selesai.
+
+- [ ] **M0 – Fondasi:** setup Vite + TS + Three.js + Vitest, pipeline Blender → GLB (satu script contoh berjalan), blockout rooftop dan lapangan, kamera siaran.
+- [ ] **M1 – Rally:** fisika kok, gerak pemain, 2 jenis pukulan, timing PERFECT, bayangan kok + lingkaran titik jatuh + trail. Bisa rally lawan "dinding".
+- [ ] **M2 – Match:** servis, skor, aturan, pindah sisi, AI 3 level. → **Game sudah bisa dimainkan.**
+- [ ] **M3 – Look:** modeling semua properti di Blender, bake lightmap, gobo daun, post-processing, skyline kota. → **Tampilan setara referensi.**
+- [ ] **M4 – Karakter:** chibi dengan rig dan animasi (idle, lari, ayun, smash lompat, menang, kalah), penonton, papan skor flip.
+- [ ] **M5 – Juice & audio:** hit-stop, slow-mo, partikel, kamera shake, semua suara dan musik.
+- [ ] **M6 – Polish:** menu, layar hasil, kontrol sentuh, setting grafis low/high, deploy ke Cloudflare.
+
+**Fase 2:** online 1v1 (room code, Worker + Durable Object; yang dikirim cuma event pukulan dan kedua client mensimulasikan lintasan yang sama, server memvalidasi dan menghitung skor), mode ganda, varian rooftop senja/malam (set lightmap kedua), angin sebagai modifier.
+
+---
+
+## 9. Target performa
+
+- 60 fps di laptop biasa, 30+ fps di HP menengah.
+- Total download awal < 15 MB.
+- Setting **low**: shadow map lebih kecil, AO mati, bloom mati, penonton lebih sedikit.
+- Semua yang diam: merged geometry atau instancing, satu material per atlas sebisa mungkin.
+- Buang (`dispose`) geometry, material, dan tekstur saat ganti scene supaya tidak bocor memori GPU.
+
+---
+
+## 10. Risiko
+
+1. **Kualitas karakter chibi.** Membuatnya lewat script Blender bisa, tapi hasil terbaiknya kalau ada sentuhan tangan. Cadangan: base model CC0 yang di-stylize.
+2. **Bayangan realtime di HP.** Solusinya setting low.
+3. **Game feel.** Jendela timing, magnet, dan kecepatan kok harus di-tuning lewat playtest, bukan cuma angka di atas kertas.
+4. **Ukuran lightmap.** Atur resolusi per objek dan kompres ke KTX2.
+
+---
+
+## 11. Pertanyaan terbuka
+
+- Proporsi karakter: chibi penuh (kepala ±1/2 tinggi badan) atau semi-chibi (±1/3)?
+- Nama karakter dan jumlah karakter yang bisa dipilih.
+- Musik: bikin sendiri, atau pakai musik bebas royalti?
+
+---
+
+## 12. Log keputusan
+
+| Tanggal | Keputusan |
+|---|---|
+| 2026-11-28 | Plan v1 dibuat: konsep rooftop badminton sore hari |
+| 2026-11-28 | Plan v2 setelah melihat referensi: Three.js + TS + Vite, aset dari script Blender, cahaya di-bake |
+| 2026-11-28 | Golden hour **tetap** (bukan siklus sore→malam) karena cahayanya di-bake. Senja/malam jadi varian di fase 2 |
+| 2026-11-28 | Kamera siaran tetap, 3 tombol (Shift / Z / X), default sampai 11 poin, vs AI dulu, online di fase 2 |
+| 2026-11-28 | Repo terpisah: `rooftop-badminton` |
