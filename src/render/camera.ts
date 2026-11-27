@@ -14,11 +14,15 @@ export class BroadcastCamera {
   /** How much of the player's sideways offset the camera and its aim follow. */
   private readonly followPos = 0.3;
   private readonly followAim = 0.18;
+  /** Past this depth the camera dollies back with the player so their feet stay in frame. */
+  private readonly dollyFrom = 4.2;
+  private readonly dollyAmount = 0.9;
   private x = 0;
+  private z = 0;
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(38, aspect, 0.1, 900);
-    this.update(0, 1);
+    this.update(0, 0, 1);
   }
 
   setAspect(aspect: number): void {
@@ -28,11 +32,13 @@ export class BroadcastCamera {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Eases towards the player's x. `dt` in seconds. */
-  update(playerX: number, dt: number): void {
+  /** Eases towards the player's position. `dt` in seconds. */
+  update(playerX: number, playerZ: number, dt: number): void {
     const k = 1 - Math.exp(-dt * 4);
     this.x += (playerX - this.x) * k;
-    this.camera.position.set(this.base.x + this.x * this.followPos, this.base.y, this.base.z);
-    this.camera.lookAt(this.aim.x + this.x * this.followAim, this.aim.y, this.aim.z);
+    this.z += (playerZ - this.z) * k;
+    const back = Math.max(0, this.z - this.dollyFrom) * this.dollyAmount;
+    this.camera.position.set(this.base.x + this.x * this.followPos, this.base.y + back * 0.25, this.base.z + back);
+    this.camera.lookAt(this.aim.x + this.x * this.followAim, this.aim.y, this.aim.z + back * 0.6);
   }
 }

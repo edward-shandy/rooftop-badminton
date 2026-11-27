@@ -172,7 +172,7 @@ Aturan main: `src/game/` tidak boleh import Three.js. Semua logika (fisika, atur
 Centang kalau sudah selesai.
 
 - [x] **M0 – Fondasi:** setup Vite + TS + Three.js + Vitest, pipeline Blender → GLB (satu script contoh berjalan), blockout rooftop dan lapangan, kamera siaran. *(Selesai 2026-11-28: `blender/build_blockout.py` → `public/assets/rooftop_blockout.glb`, pemain placeholder bisa digerakkan, cahaya matahari realtime sementara sampai bake di M3.)*
-- [ ] **M1 – Rally:** fisika kok, gerak pemain, 2 jenis pukulan, timing PERFECT, bayangan kok + lingkaran titik jatuh + trail. Bisa rally lawan "dinding".
+- [x] **M1 – Rally:** fisika kok, gerak pemain, 2 jenis pukulan, timing PERFECT, bayangan kok + lingkaran titik jatuh + trail. Bisa rally lawan "dinding". *(Selesai 2026-11-28: "dinding"-nya berupa feeder di sisi jauh yang membaca lintasan kok dan membalas dengan clear/drop. `?demo` membuat feeder memainkan kedua sisi.)*
 - [ ] **M2 – Match:** servis, skor, aturan, pindah sisi, AI 3 level. → **Game sudah bisa dimainkan.**
 - [ ] **M3 – Look:** modeling semua properti di Blender, bake lightmap, gobo daun, post-processing, skyline kota. → **Tampilan setara referensi.**
 - [ ] **M4 – Karakter:** chibi dengan rig dan animasi (idle, lari, ayun, smash lompat, menang, kalah), penonton, papan skor flip.
@@ -222,3 +222,7 @@ Centang kalau sudah selesai.
 | 2026-11-28 | Ukuran dan warna disimpan di `shared/court.json`, dibaca oleh TypeScript dan script Blender, jadi game dan aset tidak pernah beda ukuran |
 | 2026-11-28 | Skill Blender dari `arjun988/blender-skills` (MIT), 26 skill yang relevan, disalin ke `.claude/skills/`. Skill-nya ditulis untuk Blender MCP; di sini dipakai sebagai panduan, sedangkan eksekusinya lewat script headless. `kevinbadi/blender-skills` tidak dipakai (fokus video produk, butuh addon MCP + API Meshy, tanpa lisensi) |
 | 2026-11-28 | Dev server di port **5190** (5180 dipakai proyek lain) |
+| 2026-11-28 | **Timing pukulan (M1):** kontak terjadi 0.125 s setelah tombol ditekan. Kualitas dihitung dari jarak kok ke "titik manis" raket: jarak ke samping + selisih dari tinggi ideal (power 1.8 m, lompat 2.6 m, halus 1.5 m, net 0.9 m) dengan bobot 0.6. PERFECT ≤ 0.32 m, GOOD ≤ 0.72 m, WEAK ≤ 1.15 m, lebih dari itu meleset. Untuk kok yang jatuh, jendela PERFECT sekitar 0.1–0.2 s |
+| 2026-11-28 | Pukulan dipilih otomatis: `Z` = smash kalau kontak ≥ 1.85 m (lompat kalau perlu), selain itu clear. `X` = net shot kalau ≤ 2.7 m dari net, selain itu drop. Tahan kiri/kanan saat memukul untuk mengarahkan ke garis samping. `J`/`K` jadi alternatif `Z`/`X` |
+| 2026-11-28 | Lintasan dihitung dengan solver: untuk tiap sudut yang dicoba, kecepatan dicari dengan bisection sampai jatuh di target dan lolos net. Prediksi dan simulasi memakai langkah 1/120 s yang sama, jadi titik jatuh yang ditampilkan selalu tepat |
+| 2026-11-28 | Pemain dibantu bergeser sedikit (≤ 2.2 m/s, maks 1.3 m) ke arah kok selama ayunan. Bisa dikurangi kalau terasa terlalu mudah |
