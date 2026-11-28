@@ -1,0 +1,15 @@
+// Cloudflare deploy: the game is a static site. `npm run build` writes it to dist/ and Workers
+// serves those files as assets; there is no Worker script yet (online play in phase 2 adds one).
+// Having this file also stops `wrangler deploy` from trying to auto-configure the project.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rooftop-badminton",
+  "compatibility_date": "2026-11-27",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

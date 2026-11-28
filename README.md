@@ -15,6 +15,7 @@ npm test             # game logic tests (Vitest)
 npm run assets:rooftop      # rebuild and bake the rooftop into public/assets/rooftop/ (a few minutes; add -- --fast for a quick preview bake)
 npm run assets:characters   # rebuild public/assets/characters/protagonist.glb from assets-src/
 npm run assets:skins        # repaint the outfits in shared/characters.json into public/assets/characters/skins/
+npm run deploy              # build and deploy to Cloudflare (static assets, see wrangler.jsonc)
 ```
 
 Controls: `WASD` or arrow keys to move, `Shift` to run, `F` to smash (a clear when the shuttle is too low to smash) and `Space` for a drop (a net shot close to the net). `J`/`K` and `Z`/`X` work too. Serve high with `F`, short with `Space`. Zoom the camera with the − / + buttons, the mouse wheel, a pinch, or the `-` / `=` keys. Press a beat before the shuttle reaches you; hold left or right while hitting to aim down a line. The start menu picks the computer's level (Mudah, Normal, Sulit), points per game (11 or 21) and best of 1 or 3, or Latihan (endless practice rallies). `Esc` pauses, `Enter` starts or replays. `?demo` lets the computer play both sides. The menu's Characters row switches between three looks for A/B testing (Classic, Sporty, Chibi); `?style=classic|sporty|chibi` picks one from the URL.
