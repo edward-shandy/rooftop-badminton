@@ -7,7 +7,7 @@ import type { PlayerInput } from './game/rally';
 import { SIM_DT } from './game/shuttle';
 import { Keyboard } from './input/keyboard';
 import { BroadcastCamera } from './render/camera';
-import { PlayerView } from './render/playerView';
+import { loadCharacterAsset, PlayerView } from './render/playerView';
 import { ShuttleView } from './render/shuttleView';
 import { createSky } from './render/sky';
 import { createStage, loadRooftop, SUN_DIRECTION } from './render/stage';
@@ -32,10 +32,8 @@ const keyboard = new Keyboard();
 const hud = new Hud(hudRoot);
 const menu = new Menu(hudRoot);
 
-const nearView = new PlayerView('near', PAL.cream, PAL.terracotta);
-const farView = new PlayerView('far', PAL.terracotta, PAL.cream);
 const shuttleView = new ShuttleView();
-scene.add(nearView.root, farView.root, shuttleView.root);
+scene.add(shuttleView.root);
 
 let game: Game | null = null;
 let lastConfig: GameConfig | null = null;
@@ -97,6 +95,7 @@ if (debug) {
   const c = new OrbitControls(view.camera, canvas);
   c.target.set(0, 0.5, -1.5);
   orbit = c;
+  Object.assign((window as unknown as { __rb: object }).__rb, { orbit: c });
 }
 
 function resize(): void {
@@ -106,7 +105,15 @@ function resize(): void {
 addEventListener('resize', resize);
 resize();
 
-await loadRooftop(scene);
+const [, characters] = await Promise.all([loadRooftop(scene), loadCharacterAsset()]);
+const nearView = new PlayerView('near', characters, 'skaterMaleA');
+const farView = new PlayerView('far', characters, 'skaterFemaleA');
+scene.add(nearView.root, farView.root);
+nearView.attach(scene);
+farView.attach(scene);
+// Stand them in their halves for the menu backdrop.
+nearView.update(0, 5.1, null, 0);
+farView.update(0, -5.1, null, 0);
 loading.hidden = true;
 if (demo) startGame({ mode: 'match', level: 'normal', match: { pointsToWin: 11, bestOf: 3 } });
 else menu.show(false);
@@ -155,16 +162,19 @@ renderer.setAnimationLoop(() => {
   if (g) {
     const r = g.rally;
     const { near, far } = r.players;
-    nearView.update(near.x, near.z, r.swings.near);
-    farView.update(far.x, far.z, r.swings.far);
+    const vdt = paused ? 0 : dt;
+    nearView.update(near.x, near.z, r.swings.near, vdt);
+    farView.update(far.x, far.z, r.swings.far, vdt);
     shuttleView.update(r.pos, r.vel, r.flight?.landing ?? null, r.phase === 'play', view.camera, paused ? 0 : dt);
     if (g.match) hud.setScore(g.match, r.phase === 'serve');
     else hud.setRally(r.hits, r.best);
     hud.showServeHint(!paused && !demo && r.phase === 'serve' && r.server === 'near' && g.state === 'playing');
     if (orbit) orbit.update();
     else view.update(near.x, near.z, dt);
-  } else if (!orbit) {
-    view.update(0, 0, dt);
+  } else {
+    nearView.update(0, 5.1, null, dt);
+    farView.update(0, -5.1, null, dt);
+    if (!orbit) view.update(0, 0, dt);
   }
   hud.update(dt);
   renderer.render(scene, view.camera);

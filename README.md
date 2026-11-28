@@ -12,7 +12,8 @@ Needs Node 20+ and, to rebuild the 3D assets, Blender 4.2+ on the `PATH`.
 npm install
 npm run dev          # http://localhost:5190, add ?debug for an orbit camera
 npm test             # game logic tests (Vitest)
-npm run assets:blockout   # rebuild public/assets/rooftop_blockout.glb with Blender, headless
+npm run assets:blockout     # rebuild public/assets/rooftop_blockout.glb with Blender, headless
+npm run assets:characters   # rebuild public/assets/characters/protagonist.glb from assets-src/
 ```
 
 Controls: `WASD` or arrow keys to move, `Shift` to run, `Z` (or `J`) for a power shot — clear, or smash when the shuttle is high — and `X` (or `K`) for a soft shot — drop, or net shot near the net. Press a beat before the shuttle reaches you; hold left or right while hitting to aim down a line. The start menu picks the computer's level (Mudah, Normal, Sulit), points per game (11 or 21) and best of 1 or 3, or Latihan (endless practice rallies). `Esc` pauses, `Enter` starts or replays. `?demo` lets the computer play both sides.
@@ -25,4 +26,9 @@ Controls: `WASD` or arrow keys to move, `Shift` to run, `Z` (or `J`) for a power
 - `src/ui/` — HTML HUD
 - `src/input/` — keyboard
 - `blender/` — Python scripts that build and export the 3D assets
+- `assets-src/` — source art as downloaded (Kenney Animated Characters Protagonists, CC0)
 - `.claude/skills/` — Blender skills from [arjun988/blender-skills](https://github.com/arjun988/blender-skills) (MIT, see `LICENSE-blender-skills`)
+
+## Credits
+
+- Characters: [Animated Characters Protagonists](https://kenney.nl/assets/animated-characters-protagonists) by Kenney, CC0.

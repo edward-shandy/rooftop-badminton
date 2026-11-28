@@ -22,7 +22,7 @@ Gambar ada di [`docs/reference/`](reference/):
 ### Ciri visual yang dikejar
 - **Cahaya:** matahari rendah dari samping, bayangan panjang dan lembut, bayangan daun dan payung jatuh di lantai, sudut-sudut agak gelap (ambient occlusion), tone hangat agak pudar.
 - **Palet:** teal `#2f6f68`-an, terakota `#c0643f`-an, krem, pasir. Gedung warnanya pink-beige dengan jendela kuning yang menyala. *(Kode warna masih perkiraan, nanti dikunci di M3.)*
-- **Karakter:** chibi kayak mainan vinyl, kepala besar, topi.
+- **Karakter:** chibi kayak mainan vinyl, kepala besar, topi. *(Dipakai: Kenney Animated Characters Protagonists, lihat log keputusan.)*
 - **Properti:** tandon air, rumah tangga dengan pintu teal berjendela bulat, lampu string, bendera segitiga (oranye/teal/krem), payung, unit AC, pot terakota dengan tanaman, boombox, peti kayu, kursi wasit, papan skor flip, penonton yang duduk/berdiri di pinggir.
 - **Kota:** beberapa lapis gedung bergaya (kubah, menara jam, tandon air di atap), makin jauh makin pudar oleh kabut hangat, ada burung terbang.
 - **Kamera:** tetap, agak tinggi di belakang pemain, gaya siaran TV.
@@ -175,7 +175,7 @@ Centang kalau sudah selesai.
 - [x] **M1 – Rally:** fisika kok, gerak pemain, 2 jenis pukulan, timing PERFECT, bayangan kok + lingkaran titik jatuh + trail. Bisa rally lawan "dinding". *(Selesai 2026-11-28: "dinding"-nya berupa feeder di sisi jauh yang membaca lintasan kok dan membalas dengan clear/drop. `?demo` membuat feeder memainkan kedua sisi.)*
 - [x] **M2 – Match:** servis, skor, aturan, pindah sisi, AI 3 level. → **Game sudah bisa dimainkan.** *(Selesai 2026-11-28: menu awal, skor sampai 11/21 dengan deuce dan batas 15/30, best of 1/3, kotak servis kanan/kiri, servis fault, AI Mudah/Normal/Sulit, mode Latihan, layar hasil, pause dengan Esc.)*
 - [ ] **M3 – Look:** modeling semua properti di Blender, bake lightmap, gobo daun, post-processing, skyline kota. → **Tampilan setara referensi.**
-- [ ] **M4 – Karakter:** chibi dengan rig dan animasi (idle, lari, ayun, smash lompat, menang, kalah), penonton, papan skor flip.
+- [ ] **M4 – Karakter:** chibi dengan rig dan animasi (idle, lari, ayun, smash lompat, menang, kalah), penonton, papan skor flip. *(Sebagian, 2026-11-28: pemain dan CPU sudah memakai karakter rigged Kenney Protagonists dengan idle/lari/lompat dan ayunan raket prosedural. Sisa: animasi menang/kalah, penonton, papan skor flip, dan skin bergaya badminton.)*
 - [ ] **M5 – Juice & audio:** hit-stop, slow-mo, partikel, kamera shake, semua suara dan musik.
 - [ ] **M6 – Polish:** menu, layar hasil, kontrol sentuh, setting grafis low/high, deploy ke Cloudflare.
 
@@ -228,4 +228,7 @@ Centang kalau sudah selesai.
 | 2026-11-28 | Pemain dibantu bergeser sedikit (≤ 2.2 m/s, maks 1.3 m) ke arah kok selama ayunan. Bisa dikurangi kalau terasa terlalu mudah |
 | 2026-11-28 | **Pindah sisi (M2):** pemain manusia selalu di sisi dekat kamera, jadi ganti lapangan antar-game ditiadakan (tidak ada pengaruhnya ke gameplay). Yang berpindah adalah kotak servis: kanan saat skor server genap, kiri saat ganjil. Server dan penerima ditempatkan otomatis dan diam sampai kok diservis |
 | 2026-11-28 | Servis selalu tepat sasaran (tidak ada jitter) dan aturan "di bawah pinggang" otomatis terpenuhi karena kok dipegang setinggi 0.95 m. Servis fault terjadi kalau kok jatuh di luar kotak servis penerima |
+| 2026-11-28 | **Karakter:** pakai [Kenney Animated Characters Protagonists](https://kenney.nl/assets/animated-characters-protagonists) (CC0): satu model rigged, 4 skin PNG (+ sumber SVG yang bisa diedit), clip idle/run/jump. Kenney Mini Characters sempat dicoba tapi tidak dipakai (pilihan user). Sumbernya di `assets-src/`, dikonversi oleh `blender/build_characters.py` jadi `public/assets/characters/protagonist.glb` |
+| 2026-11-28 | Rig di file animasi punya rest pose berbeda (lengan turun) dari rig model (T-pose), jadi clip di-*retarget* saat build: tiap tulang model menyalin rotasi world tulang kembarannya, lalu di-bake. Material FBX datang dengan alpha 0, jadi dipaksa opaque |
+| 2026-11-28 | Pack tidak punya animasi ayunan raket, jadi lengan kanan dianimasikan di kode di atas clip: tiap fase ayunan = arah lengan atas + lengan bawah relatif badan, tulangnya diputar ke arah itu. Raket ditempel mengikuti lengan bawah. Smash memutar clip `jump` |
 | 2026-11-28 | **AI (M2):** satu kelas `Ai` untuk semua level, termasuk partner latihan (menggantikan `feeder.ts`). AI membaca lintasan dari simulasi yang sama, memilih pukulan, berlari, dan menekan tombol sebelum kontak seperti manusia. Level hanya beda di batas "manusiawi": waktu reaksi, kecepatan lari, error timing, salah posisi, dan seberapa sering smash/net/drop/mengarah ke garis. Hasil simulasi lawan AI Normal: Mudah menang ±19% poin, Normal ±44%, Sulit ±66% |
