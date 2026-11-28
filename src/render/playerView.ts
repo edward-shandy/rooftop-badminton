@@ -94,8 +94,8 @@ export class PlayerView {
   private celebration: Celebration | null = null;
   private celebrationT = 0;
 
-  constructor(side: Side, asset: CharacterAsset, skin: SkinName, cap: string | null) {
-    this.rig = new Rig(asset, skin, cap);
+  constructor(side: Side, asset: CharacterAsset, skin: SkinName, cap: string | null, chibi = false) {
+    this.rig = new Rig(asset, skin, cap, chibi);
     this.root.add(this.rig.model);
     this.arm = this.rig.bone('RightArm');
     this.foreArm = this.rig.bone('RightForeArm');
@@ -136,6 +136,20 @@ export class PlayerView {
   /** Adds the racket to the scene; call once after adding `root`. */
   attach(scene: THREE.Object3D): void {
     scene.add(this.racket);
+  }
+
+  /** Removes the player and racket from the scene and frees their materials. */
+  dispose(): void {
+    this.root.parent?.remove(this.root);
+    this.racket.parent?.remove(this.racket);
+    this.racket.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+      }
+    });
+    this.rig.dispose();
   }
 
   /** Starts a celebration, or stops it with null. */
@@ -188,7 +202,8 @@ export class PlayerView {
     this.celebrationT += dt;
     if (this.celebration === 'point' && this.celebrationT > 1.1) this.celebration = null;
     if (this.celebration === 'win') lift = 0.28 * Math.abs(Math.sin(this.celebrationT * 5.5));
-    rig.model.position.y = lift / rig.model.scale.y;
+    // (Metres in the root's space; the model's own scale does not apply here.)
+    rig.model.position.y = lift - rig.groundDrop;
 
     this.root.updateMatrixWorld(true);
     rig.updateClips(dt);

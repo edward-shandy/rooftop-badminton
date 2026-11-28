@@ -1,18 +1,193 @@
 {
-  "$comment": "Outfits for the Kenney Protagonists model. blender/build_skins.py paints one texture per entry in `skins` from the base skin; the game reads `player`, `cpu` and `spectators` to dress everyone. Colours are sRGB hex. A null skin or hair keeps the base colour.",
-  "player": { "skin": "player", "cap": "#c26a44" },
-  "cpu": { "skin": "cpu", "cap": "#f1e6d2" },
+  "$comment": "Outfits for the Kenney Protagonists model. blender/build_skins.py writes one texture per entry in `skins` (painted from the base skin, or copied as is with `copy`). `styles` are the character looks the menu offers for A/B testing: who wears what, whether caps are worn, and whether the rig is given chibi proportions. Colours are sRGB hex; a null skin or hair keeps the base colour.",
   "skins": {
-    "player": { "base": "skaterMaleA", "size": 1024, "shirt": "#f1e7d4", "pants": "#6b3f28", "shoe": "#c26a44", "skin": null, "hair": null },
-    "cpu": { "base": "skaterFemaleA", "size": 1024, "shirt": "#e5835b", "pants": "#2f3e5a", "shoe": "#2f7d74", "skin": "#e9a582", "hair": "#2a1610" },
-    "fan0": { "base": "skaterMaleA", "size": 512, "shirt": "#3f8f86", "pants": "#c9b48f", "shoe": "#f1e6d2", "skin": "#c98a64", "hair": "#2a1a12" },
-    "fan1": { "base": "skaterFemaleA", "size": 512, "shirt": "#e0b04a", "pants": "#5a4a6a", "shoe": "#f1e6d2", "skin": "#8a5a3c", "hair": "#1a120e" },
-    "fan2": { "base": "skaterMaleA", "size": 512, "shirt": "#a99bc9", "pants": "#3d4a5c", "shoe": "#3f8f86", "skin": "#f0b896", "hair": "#7a4a22" },
-    "fan3": { "base": "skaterFemaleA", "size": 512, "shirt": "#efe0c4", "pants": "#7a5a3c", "shoe": "#c26a44", "skin": "#e2a07a", "hair": "#b9792f" },
-    "fan4": { "base": "skaterMaleA", "size": 512, "shirt": "#d97b62", "pants": "#44546a", "shoe": "#f1e6d2", "skin": "#6e4630", "hair": "#120c0a" },
-    "fan5": { "base": "skaterFemaleA", "size": 512, "shirt": "#8fb7cf", "pants": "#d8c8a8", "shoe": "#e5835b", "skin": "#f2c0a0", "hair": "#4a2a1a" },
-    "fan6": { "base": "skaterMaleA", "size": 512, "shirt": "#8c9a5a", "pants": "#2f2f3a", "shoe": "#f1e6d2", "skin": "#b07a54", "hair": "#2a1a12" },
-    "fan7": { "base": "skaterFemaleA", "size": 512, "shirt": "#e6a0a8", "pants": "#3a4a5a", "shoe": "#f1e6d2", "skin": "#a06a48", "hair": "#2a1a12" }
+    "skaterMaleA": {
+      "base": "skaterMaleA",
+      "copy": true,
+      "size": 1024
+    },
+    "skaterFemaleA": {
+      "base": "skaterFemaleA",
+      "copy": true,
+      "size": 1024
+    },
+    "criminalMaleA": {
+      "base": "criminalMaleA",
+      "copy": true,
+      "size": 512
+    },
+    "cyborgFemaleA": {
+      "base": "cyborgFemaleA",
+      "copy": true,
+      "size": 512
+    },
+    "player": {
+      "base": "skaterMaleA",
+      "size": 1024,
+      "shirt": "#f1e7d4",
+      "pants": "#6b3f28",
+      "shoe": "#c26a44",
+      "skin": null,
+      "hair": null
+    },
+    "cpu": {
+      "base": "skaterFemaleA",
+      "size": 1024,
+      "shirt": "#e5835b",
+      "pants": "#2f3e5a",
+      "shoe": "#2f7d74",
+      "skin": "#e9a582",
+      "hair": "#2a1610"
+    },
+    "fan0": {
+      "base": "skaterMaleA",
+      "size": 512,
+      "shirt": "#3f8f86",
+      "pants": "#c9b48f",
+      "shoe": "#f1e6d2",
+      "skin": "#c98a64",
+      "hair": "#2a1a12"
+    },
+    "fan1": {
+      "base": "skaterFemaleA",
+      "size": 512,
+      "shirt": "#e0b04a",
+      "pants": "#5a4a6a",
+      "shoe": "#f1e6d2",
+      "skin": "#8a5a3c",
+      "hair": "#1a120e"
+    },
+    "fan2": {
+      "base": "skaterMaleA",
+      "size": 512,
+      "shirt": "#a99bc9",
+      "pants": "#3d4a5c",
+      "shoe": "#3f8f86",
+      "skin": "#f0b896",
+      "hair": "#7a4a22"
+    },
+    "fan3": {
+      "base": "skaterFemaleA",
+      "size": 512,
+      "shirt": "#efe0c4",
+      "pants": "#7a5a3c",
+      "shoe": "#c26a44",
+      "skin": "#e2a07a",
+      "hair": "#b9792f"
+    },
+    "fan4": {
+      "base": "skaterMaleA",
+      "size": 512,
+      "shirt": "#d97b62",
+      "pants": "#44546a",
+      "shoe": "#f1e6d2",
+      "skin": "#6e4630",
+      "hair": "#120c0a"
+    },
+    "fan5": {
+      "base": "skaterFemaleA",
+      "size": 512,
+      "shirt": "#8fb7cf",
+      "pants": "#d8c8a8",
+      "shoe": "#e5835b",
+      "skin": "#f2c0a0",
+      "hair": "#4a2a1a"
+    },
+    "fan6": {
+      "base": "skaterMaleA",
+      "size": 512,
+      "shirt": "#8c9a5a",
+      "pants": "#2f2f3a",
+      "shoe": "#f1e6d2",
+      "skin": "#b07a54",
+      "hair": "#2a1a12"
+    },
+    "fan7": {
+      "base": "skaterFemaleA",
+      "size": 512,
+      "shirt": "#e6a0a8",
+      "pants": "#3a4a5a",
+      "shoe": "#f1e6d2",
+      "skin": "#a06a48",
+      "hair": "#2a1a12"
+    }
   },
-  "capColors": ["#e6a0a8", "#3f8f86", "#a99bc9", "#f1e6d2", "#e0b04a", "#8fb7cf", "#c26a44", "#6f8f4a", "#2f3e5a"]
+  "capColors": [
+    "#e6a0a8",
+    "#3f8f86",
+    "#a99bc9",
+    "#f1e6d2",
+    "#e0b04a",
+    "#8fb7cf",
+    "#c26a44",
+    "#6f8f4a",
+    "#2f3e5a"
+  ],
+  "styles": {
+    "classic": {
+      "label": "Classic",
+      "player": {
+        "skin": "skaterMaleA",
+        "cap": null
+      },
+      "cpu": {
+        "skin": "skaterFemaleA",
+        "cap": null
+      },
+      "fans": [
+        "skaterMaleA",
+        "skaterFemaleA",
+        "criminalMaleA",
+        "cyborgFemaleA"
+      ],
+      "caps": false,
+      "chibi": false
+    },
+    "sporty": {
+      "label": "Sporty",
+      "player": {
+        "skin": "player",
+        "cap": "#c26a44"
+      },
+      "cpu": {
+        "skin": "cpu",
+        "cap": "#f1e6d2"
+      },
+      "fans": [
+        "fan0",
+        "fan1",
+        "fan2",
+        "fan3",
+        "fan4",
+        "fan5",
+        "fan6",
+        "fan7"
+      ],
+      "caps": true,
+      "chibi": false
+    },
+    "chibi": {
+      "label": "Chibi",
+      "player": {
+        "skin": "player",
+        "cap": "#c26a44"
+      },
+      "cpu": {
+        "skin": "cpu",
+        "cap": "#f1e6d2"
+      },
+      "fans": [
+        "fan0",
+        "fan1",
+        "fan2",
+        "fan3",
+        "fan4",
+        "fan5",
+        "fan6",
+        "fan7"
+      ],
+      "caps": true,
+      "chibi": true
+    }
+  }
 }

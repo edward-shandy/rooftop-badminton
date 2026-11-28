@@ -1,6 +1,5 @@
 import './style.css';
 import * as THREE from 'three';
-import cast from '../shared/characters.json';
 import data from '../shared/court.json';
 import { Ai } from './game/ai';
 import { Game, type GameConfig } from './game/game';
@@ -8,7 +7,7 @@ import type { PlayerInput } from './game/rally';
 import { SIM_DT } from './game/shuttle';
 import { Keyboard } from './input/keyboard';
 import { BroadcastCamera } from './render/camera';
-import { loadCharacterAsset, type SkinName } from './render/character';
+import { loadCharacterAsset, STYLE_NAMES, STYLES, type CharacterAsset, type SkinName, type StyleName } from './render/character';
 import { Crowd } from './render/crowd';
 import { PlayerView } from './render/playerView';
 import { Scoreboard } from './render/scoreboard';
@@ -51,8 +50,8 @@ let game: Game | null = null;
 let lastConfig: GameConfig | null = null;
 let paused = false;
 let demoAi: Ai | null = null;
-let nearView: PlayerView;
-let farView: PlayerView;
+let nearView!: PlayerView;
+let farView!: PlayerView;
 
 function startGame(config: GameConfig): void {
   lastConfig = config;
@@ -129,14 +128,27 @@ addEventListener('resize', resize);
 resize();
 
 const [, characters] = await Promise.all([loadRooftop(scene, renderer), loadCharacterAsset()]);
-nearView = new PlayerView('near', characters, cast.player.skin as SkinName, cast.player.cap);
-farView = new PlayerView('far', characters, cast.cpu.skin as SkinName, cast.cpu.cap);
-scene.add(nearView.root, farView.root);
-const crowd = new Crowd(characters);
+let crowd!: Crowd;
+/** Builds (or rebuilds) both players and the crowd in a character style. */
+function dressCast(asset: CharacterAsset, style: StyleName): void {
+  nearView?.dispose();
+  farView?.dispose();
+  crowd?.dispose();
+  const look = STYLES[style];
+  nearView = new PlayerView('near', asset, look.player.skin as SkinName, look.player.cap, look.chibi);
+  farView = new PlayerView('far', asset, look.cpu.skin as SkinName, look.cpu.cap, look.chibi);
+  scene.add(nearView.root, farView.root);
+  nearView.attach(scene);
+  farView.attach(scene);
+  crowd = new Crowd(asset, style);
+  scene.add(crowd.root);
+}
+/** ?style=classic|sporty|chibi overrides the menu choice (handy for A/B links). */
+const styleParam = params.get('style') as StyleName | null;
+dressCast(characters, styleParam && STYLE_NAMES.includes(styleParam) ? styleParam : menu.style);
+menu.onStyle = (style) => dressCast(characters, style);
 const scoreboard = new Scoreboard();
-scene.add(crowd.root, scoreboard.root);
-nearView.attach(scene);
-farView.attach(scene);
+scene.add(scoreboard.root);
 // Stand them in their halves for the menu backdrop.
 nearView.update(0, 5.1, null, 0);
 farView.update(0, -5.1, null, 0);

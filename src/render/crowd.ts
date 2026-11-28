@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import characters from '../../shared/characters.json';
 import data from '../../shared/court.json';
-import { Rig, type CharacterAsset, type SkinName } from './character';
+import { Rig, STYLES, type CharacterAsset, type SkinName, type StyleName } from './character';
 
 const ROOF = data.roof;
 const X = new THREE.Vector3(1, 0, 0);
@@ -64,8 +64,8 @@ class Spectator {
   private cheerLen = 0;
   private cheerPower = 0;
 
-  constructor(asset: CharacterAsset, skin: SkinName, cap: string | null, seat: Seat) {
-    this.rig = new Rig(asset, skin, cap);
+  constructor(asset: CharacterAsset, skin: SkinName, cap: string | null, seat: Seat, chibi: boolean) {
+    this.rig = new Rig(asset, skin, cap, chibi);
     this.seat = seat;
     const b = (n: string) => this.rig.bone(n);
     this.bones = {
@@ -111,7 +111,7 @@ class Spectator {
     const k = fade * this.cheerPower;
 
     const seated = this.seat.seat !== null;
-    let y = seated ? -this.hipDrop : 0;
+    let y = seated ? -this.hipDrop : -rig.groundDrop;
     const bounce = Math.abs(Math.sin((this.cheerT + this.phase) * (seated ? 8 : 7)));
     y += k * bounce * (seated ? 0.04 : 0.18);
     rig.model.position.y = y;
@@ -149,16 +149,23 @@ export class Crowd {
   private readonly people: Spectator[] = [];
   private time = 0;
 
-  constructor(asset: CharacterAsset) {
-    const fans = Object.keys(characters.skins).filter((k) => k.startsWith('fan')) as SkinName[];
+  constructor(asset: CharacterAsset, style: StyleName) {
+    const look = STYLES[style];
+    const fans = look.fans as SkinName[];
     const caps = characters.capColors;
     seats().forEach((seat, i) => {
       // Two in three wear a cap, like the crowd in the references.
-      const cap = i % 3 === 2 ? null : caps[(i * 4) % caps.length];
-      const p = new Spectator(asset, fans[(i * 3) % fans.length], cap, seat);
+      const cap = look.caps && i % 3 !== 2 ? caps[(i * 4) % caps.length] : null;
+      const p = new Spectator(asset, fans[(i * 3) % fans.length], cap, seat, look.chibi);
       this.people.push(p);
       this.root.add(p.rig.model);
     });
+  }
+
+  /** Removes everyone from the scene and frees their materials. */
+  dispose(): void {
+    this.root.parent?.remove(this.root);
+    for (const p of this.people) p.rig.dispose();
   }
 
   /** Everyone cheers for `seconds`; `power` 0..1 scales how wildly. */

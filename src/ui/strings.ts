@@ -16,6 +16,7 @@ export const T = {
   opponent: 'Opponent',
   pointsPerGame: 'Points per game',
   games: 'Games',
+  characters: 'Characters',
   level: { easy: 'Easy', normal: 'Normal', hard: 'Hard' } satisfies Record<Level, string>,
   oneGame: '1 game',
   bestOf3: 'Best of 3',

@@ -6,7 +6,8 @@ Run it headless from the repo root (a few seconds):
 
 Reads shared/characters.json and the base skins in
 assets-src/kenney-animated-characters-protagonists/Skins/, writes one PNG per outfit to
-public/assets/characters/skins/.
+public/assets/characters/skins/ (entries with `copy` are the untouched base skins, for the
+Classic style).
 
 The skin atlas (1024 px, y from the top) is laid out the same in every base skin:
 - head and face:  x 0..640,   y 0..490
@@ -127,7 +128,8 @@ def paint(spec):
 
 def main():
     for name, spec in SPEC["skins"].items():
-        save(paint(spec), name, spec.get("size", 1024))
+        px = load(spec["base"]) if spec.get("copy") else paint(spec)
+        save(px, name, spec.get("size", 1024))
         print(f"[skins] {name}")
 
 

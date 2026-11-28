@@ -11,6 +11,22 @@ import characters from '../../shared/characters.json';
 export const HEIGHT = 1.5;
 
 export type SkinName = keyof typeof characters.skins;
+export type StyleName = keyof typeof characters.styles;
+export const STYLES = characters.styles;
+export const STYLE_NAMES = Object.keys(characters.styles) as StyleName[];
+
+/**
+ * Chibi proportions, as bone scales on top of the clips: a big head on a short body with
+ * stubby arms and legs. The rig and every animation stay the same.
+ */
+const CHIBI: Record<string, number> = {
+  LeftUpLeg: 0.72,
+  RightUpLeg: 0.72,
+  Spine: 0.88,
+  LeftArm: 0.86,
+  RightArm: 0.86,
+  Head: 1.62,
+};
 
 export interface CharacterAsset {
   gltf: GLTF;
@@ -69,8 +85,15 @@ export class Rig {
   private readonly bones = new Map<string, THREE.Bone>();
   /** Clip pose of every bone posed by hand this frame, kept so it can be undone. */
   private readonly saved = new Map<THREE.Object3D, THREE.Quaternion>();
+  /** Bone scales for chibi proportions, or null for the model as made. */
+  private readonly proportions: [THREE.Bone, number][] | null;
+  /**
+   * How far the model must sit below its origin to keep the feet on the floor, metres (the
+   * chibi legs are shorter than the model's own).
+   */
+  readonly groundDrop: number;
 
-  constructor(asset: CharacterAsset, skin: SkinName, cap: string | null) {
+  constructor(asset: CharacterAsset, skin: SkinName, cap: string | null, chibi = false) {
     this.model = cloneSkinned(asset.gltf.scene);
     this.model.scale.setScalar(asset.scale);
     this.model.traverse((o) => {
@@ -106,7 +129,37 @@ export class Rig {
     this.run.play();
     this.run.setEffectiveWeight(0);
 
+    this.model.updateMatrixWorld(true);
+    // The cap is fitted to the head as modelled, before any chibi scaling, so it grows with
+    // the head bone it hangs from.
     if (cap) this.addCap(cap);
+    if (chibi) {
+      this.proportions = Object.entries(CHIBI).map(([name, s]) => [this.bone(name), s]);
+      // Legs hang straight in the bind pose: the hip joint's height is the leg's length.
+      const hipY = this.bone('LeftUpLeg').getWorldPosition(new THREE.Vector3()).y;
+      this.groundDrop = hipY * (1 - CHIBI.LeftUpLeg);
+      this.applyProportions();
+    } else {
+      this.proportions = null;
+      this.groundDrop = 0;
+    }
+  }
+
+  private applyProportions(): void {
+    if (!this.proportions) return;
+    for (const [bone, s] of this.proportions) bone.scale.setScalar(s);
+    this.model.updateMatrixWorld(true);
+  }
+
+  /** Frees what this rig made (materials, cap); shared textures and geometry stay. */
+  dispose(): void {
+    this.model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (!(m as THREE.SkinnedMesh).isSkinnedMesh) m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    });
+    this.mixer.stopAllAction();
   }
 
   bone(name: string): THREE.Bone {
@@ -125,6 +178,8 @@ export class Rig {
     this.saved.clear();
     this.mixer.update(dt);
     this.model.updateMatrixWorld(true);
+    // The clips write bone scales too, so chibi proportions go back on after them.
+    this.applyProportions();
   }
 
   /** Rotates a bone by `rot`, given in the model frame, about the bone's own pivot. */
@@ -168,39 +223,113 @@ export class Rig {
   }
 
   /**
-   * A baseball cap fitted to the head in the bind pose, then parented to the head bone so it
-   * follows every animation. Brim to the front.
+   * A sporty baseball cap sized to this head: a snug dome over the top of the head and a
+   * short, slightly dipped brim. The hair under it is tucked in (see `capFitFor`) so the cap
+   * can stay small without hair poking through. Built in the bind pose, then parented to the
+   * head bone so it follows every animation and any chibi scaling.
    */
   private addCap(color: string): void {
     this.model.updateMatrixWorld(true);
     const head = this.bone('Head');
-    const top = this.bone('Head_end');
-    const base = head.getWorldPosition(new THREE.Vector3());
-    const tip = top.getWorldPosition(new THREE.Vector3());
-    const h = base.distanceTo(tip);
-    const r = h * 0.66;
-    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
+    let mesh: THREE.SkinnedMesh | null = null;
+    this.model.traverse((o) => {
+      if (!mesh && (o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh;
+    });
+    if (!mesh) return;
+    const skinned = mesh as THREE.SkinnedMesh;
+    const fit = capFitFor(skinned, head);
+    skinned.geometry = fit.geometry;
+
+    // Dome size and place in the model's world space.
+    const s = skinned.getWorldScale(new THREE.Vector3()).x;
+    const rx = fit.r.x * s;
+    const ry = fit.r.y * s;
+    const rz = fit.r.z * s;
+    const centre = skinned.localToWorld(fit.c.clone());
+
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.75 });
+    const dark = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.82), roughness: 0.75 });
     const cap = new THREE.Group();
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat);
-    crown.scale.set(1.12, 0.76, 1.16);
-    const button = new THREE.Mesh(new THREE.SphereGeometry(r * 0.1, 8, 6), mat);
-    button.position.y = r * 0.76;
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.78, r * 0.78, r * 0.07, 24, 1, false, -Math.PI / 2, Math.PI), mat);
-    brim.scale.set(1.05, 1, 1.25);
-    brim.position.set(0, r * 0.03, r * 0.74);
-    for (const m of [crown, button, brim]) {
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat);
+    crown.scale.set(rx, ry, rz);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 28, 1, true), dark);
+    band.scale.set(rx * 1.01, ry * 0.09, rz * 1.01);
+    band.position.y = ry * 0.045;
+    const button = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), dark);
+    button.scale.setScalar(Math.min(rx, rz) * 0.09);
+    button.position.y = ry * 0.98;
+    // Brim: a flat half-disc in front, dipped a little like a worn-in cap.
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 24, 1, false, -Math.PI / 2, Math.PI), dark);
+    brim.scale.set(rx * 0.8, ry * 0.06, rz * 0.62);
+    brim.position.set(0, ry * 0.02, rz * 0.8);
+    brim.rotation.x = 0.16;
+    for (const m of [crown, band, button, brim]) {
       m.castShadow = true;
       cap.add(m);
     }
-    // Place it in world space over the top of the head, facing the model's forward, then
-    // reparent to the head bone keeping that placement.
     // (The model has no parent yet, so its world space is its own scaled space; the cap,
     // parentless too, lives in that same space until attach() converts it.)
-    cap.position.copy(base).lerp(tip, 0.6);
+    cap.position.copy(centre);
     this.model.getWorldQuaternion(cap.quaternion);
     cap.updateMatrixWorld(true);
     head.attach(cap);
   }
+}
+
+/** A cap's dome (centre at its base and radii, in the skinned mesh's local space) and the
+ *  mesh geometry with the hair tucked under it. Shared by every capped clone. */
+interface CapFit {
+  geometry: THREE.BufferGeometry;
+  c: THREE.Vector3;
+  r: THREE.Vector3;
+}
+
+const capFits = new WeakMap<THREE.BufferGeometry, CapFit>();
+
+/**
+ * Fits a cap dome to the head as modelled (every vertex above the head joint, hair included)
+ * and makes a copy of the geometry where any vertex inside the dome's height that sticks out
+ * of it is pulled back just inside. The Kenney heads are rounded boxes, so without this the
+ * corners of the hair would poke through any cap small enough to look sporty.
+ */
+function capFitFor(mesh: THREE.SkinnedMesh, head: THREE.Bone): CapFit {
+  const source = mesh.geometry;
+  const cached = capFits.get(source);
+  if (cached) return cached;
+
+  mesh.updateMatrixWorld(true);
+  const neck = mesh.worldToLocal(head.getWorldPosition(new THREE.Vector3()));
+  const pos = source.attributes.position;
+  const v = new THREE.Vector3();
+  const box = new THREE.Box3();
+  // Local "up" is the axis the head joint sits along from the origin (glTF meshes are y-up).
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    if (v.y > neck.y) box.expandByPoint(v);
+  }
+  const size = box.getSize(new THREE.Vector3());
+  // The dome covers the top 40% of the head.
+  const r = new THREE.Vector3(size.x * 0.5, size.y * 0.4, size.z * 0.5);
+  const c = new THREE.Vector3((box.min.x + box.max.x) / 2, box.max.y + size.y * 0.01 - r.y, (box.min.z + box.max.z) / 2);
+
+  const geometry = source.clone();
+  const out = geometry.attributes.position as THREE.BufferAttribute;
+  const d = new THREE.Vector3();
+  for (let i = 0; i < out.count; i++) {
+    v.fromBufferAttribute(out, i);
+    if (v.y <= c.y) continue;
+    d.set((v.x - c.x) / r.x, (v.y - c.y) / r.y, (v.z - c.z) / r.z);
+    const len = d.length();
+    const limit = 0.96;
+    if (len <= limit) continue;
+    d.multiplyScalar(limit / len);
+    out.setXYZ(i, c.x + d.x * r.x, c.y + d.y * r.y, c.z + d.z * r.z);
+  }
+  out.needsUpdate = true;
+  geometry.computeVertexNormals();
+  const fit = { geometry, c, r };
+  capFits.set(source, fit);
+  return fit;
 }
 
 export function wrapAngle(a: number): number {

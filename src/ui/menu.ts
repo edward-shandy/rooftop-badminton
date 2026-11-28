@@ -1,4 +1,5 @@
 import type { GameConfig, Level, Mode } from '../game/game';
+import { STYLE_NAMES, STYLES, type StyleName } from '../render/character';
 import { T } from './strings';
 
 const STORE_KEY = 'rooftop-badminton:menu';
@@ -7,14 +8,20 @@ interface Choices {
   level: Level;
   points: 11 | 21;
   bestOf: 1 | 3;
+  /** Character look, for A/B testing the styles. */
+  style: StyleName;
 }
 
-const DEFAULTS: Choices = { level: 'normal', points: 11, bestOf: 1 };
+const DEFAULTS: Choices = { level: 'normal', points: 11, bestOf: 1, style: 'chibi' };
 
 function load(): Choices {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) };
+    if (raw) {
+      const c = { ...DEFAULTS, ...JSON.parse(raw) } as Choices;
+      if (!STYLE_NAMES.includes(c.style)) c.style = DEFAULTS.style;
+      return c;
+    }
   } catch {
     // storage blocked or corrupt: fall back to defaults
   }
@@ -35,6 +42,8 @@ export class Menu {
   private choices = load();
   private resumeBtn: HTMLButtonElement;
   onStart: (config: GameConfig) => void = () => {};
+  /** Called when the character style chip changes (and once at start-up by the caller). */
+  onStyle: (style: StyleName) => void = () => {};
   onResume: () => void = () => {};
 
   constructor(root: HTMLElement) {
@@ -52,6 +61,8 @@ export class Menu {
             <div class="chips" data-key="points"><button data-v="11">11</button><button data-v="21">21</button></div></div>
           <div class="menu-row"><span>${T.games}</span>
             <div class="chips" data-key="bestOf"><button data-v="1">${T.oneGame}</button><button data-v="3">${T.bestOf3}</button></div></div>
+          <div class="menu-row"><span>${T.characters}</span>
+            <div class="chips" data-key="style">${STYLE_NAMES.map((s) => `<button data-v="${s}">${STYLES[s].label}</button>`).join('')}</div></div>
           <div class="menu-actions">
             <button class="btn primary" data-act="match">${T.play} <kbd>Enter</kbd></button>
             <button class="btn" data-act="practice">${T.practice}</button>
@@ -70,15 +81,20 @@ export class Menu {
         const btn = (e.target as HTMLElement).closest('button');
         if (!btn) return;
         const v = btn.dataset.v!;
-        (this.choices as unknown as Record<string, unknown>)[key] = key === 'level' ? v : Number(v);
+        (this.choices as unknown as Record<string, unknown>)[key] = key === 'level' || key === 'style' ? v : Number(v);
         save(this.choices);
         this.sync();
+        if (key === 'style') this.onStyle(this.choices.style);
       });
     });
     this.el.querySelector('[data-act="match"]')!.addEventListener('click', () => this.start('match'));
     this.el.querySelector('[data-act="practice"]')!.addEventListener('click', () => this.start('practice'));
     this.resumeBtn.addEventListener('click', () => this.onResume());
     this.sync();
+  }
+
+  get style(): StyleName {
+    return this.choices.style;
   }
 
   get visible(): boolean {
