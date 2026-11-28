@@ -26,7 +26,8 @@ const debug = params.has('debug');
 const demo = params.has('demo');
 
 const { renderer, scene } = createStage(canvas);
-scene.add(createSky({ top: PAL.skyTop, horizon: PAL.skyHorizon, sun: PAL.sun, sunDirection: SUN_DIRECTION }));
+const sky = createSky({ top: PAL.skyTop, mid: PAL.skyMid, horizon: PAL.skyHorizon, sun: PAL.sun, sunDirection: SUN_DIRECTION });
+scene.add(sky);
 
 const view = new BroadcastCamera(innerWidth / innerHeight);
 /** ?low: no ambient occlusion or bloom, for slower devices (a proper setting comes in M6). */
@@ -181,5 +182,6 @@ renderer.setAnimationLoop(() => {
     if (!orbit) view.update(0, 0, dt);
   }
   hud.update(dt);
+  (sky.material as THREE.ShaderMaterial).uniforms.uTime.value += dt;
   post.render(dt);
 });

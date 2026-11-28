@@ -5,8 +5,11 @@ import data from '../../shared/court.json';
 
 const PAL = data.palette;
 
-/** Direction the sunlight comes from: low, behind the far court and to the left. */
-export const SUN_DIRECTION = new THREE.Vector3(-0.55, 0.32, -0.77).normalize();
+/**
+ * Direction the sunlight comes from: low (about 14°), behind the far court on the right, as
+ * in the references. Must match SUN_DIR in blender/build_rooftop.py.
+ */
+export const SUN_DIRECTION = new THREE.Vector3(0.5, 0.25, -0.83).normalize();
 
 export interface Stage {
   renderer: THREE.WebGLRenderer;
@@ -27,12 +30,14 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(PAL.skyHorizon);
-  scene.fog = new THREE.Fog(PAL.fog, 40, 230);
+  // Orange haze: the far city fades into the glow on the horizon.
+  scene.fog = new THREE.Fog(PAL.fog, 30, 230);
 
-  // Warm sky fill from above, sandy bounce from below: keeps shadows soft and never black.
-  scene.add(new THREE.HemisphereLight(PAL.skyHorizon, PAL.concrete, 1.4));
+  // Cool mauve sky fill from above, warm bounce from the sunlit roof below: the warm/cool
+  // split that makes golden hour read.
+  scene.add(new THREE.HemisphereLight(PAL.skyFill, '#d79a6e', 1.25));
 
-  const sun = new THREE.DirectionalLight(PAL.sun, 3.2);
+  const sun = new THREE.DirectionalLight(PAL.sun, 3.6);
   sun.position.copy(SUN_DIRECTION).multiplyScalar(30);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -130,7 +135,7 @@ export async function loadRooftop(scene: THREE.Scene, renderer: THREE.WebGLRende
   // Real-time shadows of the moving things land on this see-through layer over the floor.
   const catcher = new THREE.Mesh(
     new THREE.PlaneGeometry(data.roof.maxX - data.roof.minX, data.roof.maxZ - data.roof.minZ),
-    new THREE.ShadowMaterial({ color: '#4a2a18', opacity: 0.42, depthWrite: false }),
+    new THREE.ShadowMaterial({ color: '#3a2440', opacity: 0.45, depthWrite: false }),
   );
   catcher.rotation.x = -Math.PI / 2;
   catcher.position.set((data.roof.maxX + data.roof.minX) / 2, 0.012, (data.roof.maxZ + data.roof.minZ) / 2);

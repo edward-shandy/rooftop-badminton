@@ -13,9 +13,8 @@ import {
 import * as THREE from 'three';
 
 /**
- * Golden-hour grade, applied after tone mapping: shadows lifted towards warm brown,
- * highlights pushed to peach, a touch less saturation so the palette reads dusty like the
- * references.
+ * Golden-hour grade, applied after tone mapping: cool mauve shadows against amber
+ * highlights (the warm/cool split of a low sun), a little extra saturation and an S-curve.
  */
 class WarmGradeEffect extends Effect {
   constructor() {
@@ -29,17 +28,20 @@ class WarmGradeEffect extends Effect {
         vec3 c = inputColor.rgb;
         float l = dot(c, vec3(0.299, 0.587, 0.114));
         c = mix(vec3(l), c, uSaturation);
-        // Split toning: tint the darks and the lights separately.
-        c += uShadow * (1.0 - smoothstep(0.0, 0.55, l)) * 0.12;
-        c *= mix(vec3(1.0), uHighlight, smoothstep(0.35, 1.0, l));
+        // Split toning: cool mauve in the darks, warm amber in the lights.
+        float shadowW = 1.0 - smoothstep(0.05, 0.5, l);
+        c = mix(c, c * uShadow * 1.6, shadowW * 0.35);
+        c *= mix(vec3(1.0), uHighlight, smoothstep(0.3, 0.95, l));
+        // Gentle S-curve for punchier contrast.
+        c = mix(c, c * c * (3.0 - 2.0 * c), 0.35);
         outputColor = vec4(c, inputColor.a);
       }`,
       {
         blendFunction: BlendFunction.NORMAL,
         uniforms: new Map<string, THREE.Uniform>([
-          ['uShadow', new THREE.Uniform(new THREE.Color('#7a4a2e'))],
-          ['uHighlight', new THREE.Uniform(new THREE.Color(1.04, 0.99, 0.92))],
-          ['uSaturation', new THREE.Uniform(0.92)],
+          ['uShadow', new THREE.Uniform(new THREE.Color(0.62, 0.52, 0.72))],
+          ['uHighlight', new THREE.Uniform(new THREE.Color(1.08, 0.97, 0.84))],
+          ['uSaturation', new THREE.Uniform(1.06)],
         ]),
       },
     );

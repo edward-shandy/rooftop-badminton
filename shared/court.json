@@ -35,9 +35,11 @@
     "buildingA": "#dcb8a6",
     "buildingB": "#cfa898",
     "buildingC": "#e6c8b2",
-    "skyTop": "#b9a7a0",
-    "skyHorizon": "#f4cf98",
-    "fog": "#e9c49a",
-    "sun": "#ffd9a8"
+    "skyTop": "#8c8ab2",
+    "skyHorizon": "#ffb26e",
+    "fog": "#eeae86",
+    "sun": "#ffb36b",
+    "skyMid": "#f0b99a",
+    "skyFill": "#c3abc6"
   }
 }

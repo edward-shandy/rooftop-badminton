@@ -39,7 +39,7 @@ OUT_DIR = os.path.join(ROOT, "public", "assets", "rooftop")
 FAST = "--fast" in sys.argv
 BAKE_SAMPLES = 24 if FAST else 256
 # Three.js direction towards the sun (keep in sync with src/render/stage.ts).
-SUN_DIR = Vector((-0.55, 0.32, -0.77)).normalized()
+SUN_DIR = Vector((0.5, 0.25, -0.83)).normalized()
 
 # --- helpers ---------------------------------------------------------------------------
 
@@ -403,22 +403,28 @@ def build_live():
     span("Net_Mesh", -W / 2, W / 2, top - depth, top - 0.04, -0.006, 0.006, mat("netDark", alpha=0.55), G_LIVE)
     span("Net_Tape", -W / 2, W / 2, top - 0.05, top, -0.012, 0.012, mat("line", roughness=0.6), G_LIVE)
 
-    # Light poles: wires and bulbs hang between them, bunting across the back.
-    poles = [(x0 + 0.55, z0 + 3.8), (x1 - 0.55, z0 + 3.8), (x0 + 0.55, 1.2), (x1 - 0.55, 1.2), (x0 + 0.55, 7.8), (x1 - 0.55, 7.8)]
-    for i, (px, pz) in enumerate(poles):
+    # Light poles stand along the parapet; the string lights follow the walls round the roof
+    # (left side, back, right side) and never cross the court.
+    xl, xr = x0 + 0.55, x1 - 0.55
+    left = [(xl, z0 + 3.8), (xl, -1.8), (xl, 3.6), (xl, 8.6)]
+    back = [(x0 + 3.95, z0 + 0.6), (xr, z0 + 0.6)]  # starts past the stair hut
+    right = [(xr, z0 + 0.6), (xr, z0 + 3.8), (xr, -1.8), (xr, 3.6), (xr, 8.6)]
+    for i, (px, pz) in enumerate(sorted({*left, *back, *right})):
         span(f"LightPole{i}", px - 0.06, px + 0.06, 0.0, 3.6, pz - 0.06, pz + 0.06, mat("wood"), G_PROPS, bevel=0.015)
     wire = mat("wire", "#3a2f27", roughness=0.7)
     bulb = mat("bulb", "#ffe2a6", roughness=0.3, emission=6.0)
-    # No wire across the near end: it would hang right in front of the camera.
-    runs = [(0, 1, 0.55), (2, 3, 0.6), (0, 2, 0.35), (2, 4, 0.35), (1, 3, 0.35), (3, 5, 0.35)]
+    runs = []
+    for chain in (left, back, right):
+        for p0, p1 in zip(chain, chain[1:]):
+            runs.append((p0, p1, 0.12 * math.dist(p0, p1) ** 0.5))
     bulbs = []
-    for a, c, sag in runs:
-        p0 = (poles[a][0], 3.5, poles[a][1])
-        p1 = (poles[c][0], 3.5, poles[c][1])
+    for (ax, az), (cx, cz), sag in runs:
+        p0 = (ax, 3.4, az)
+        p1 = (cx, 3.4, cz)
         pts = catenary(p0, p1, sag, 28)
         tube("Wire", pts, 0.012, wire, G_LIVE, sides=4)
         length = math.dist(p0, p1)
-        n = max(4, int(length / 0.9))
+        n = max(4, int(length / 0.8))
         for k in range(1, n):
             t = k / n
             i = t * (len(pts) - 1)
@@ -467,7 +473,10 @@ def build_shadow_casters():
     rng = random.Random(11)
     leaf = mat("leaf")
     # Light travels along -SUN_DIR; a canopy at height h lands h / SUN_DIR.y further on.
-    for cx, cz, cy in ((-13.5, -15.0, 6.5), (-16.0, -9.5, 6.0), (-11.5, -19.0, 7.5), (-17.5, -3.5, 5.5)):
+    # Each source = where the shadow should land + height * (SUN.x / SUN.y, SUN.z / SUN.y).
+    for tx, tz, cy in ((3.0, -4.0, 6.0), (5.5, 2.0, 5.0), (2.0, 5.5, 5.5), (6.5, -8.5, 6.0), (7.5, 7.0, 4.5)):
+        cx = tx + cy * SUN_DIR.x / SUN_DIR.y
+        cz = tz + cy * SUN_DIR.z / SUN_DIR.y
         for _ in range(26):
             p = (cx + rng.uniform(-2.2, 2.2), cy + rng.uniform(-1.2, 1.6), cz + rng.uniform(-2.2, 2.2))
             sphere("Canopy", p, rng.uniform(0.35, 0.8), leaf, G_SHADOW, scale=(1, 0.6, 1), subdiv=1)
@@ -476,24 +485,24 @@ def build_shadow_casters():
 
 # --- city ----------------------------------------------------------------------------------
 
-def window_textures(tints, size=256, cols=4, rows=4, seed=3):
-    """Per-tint base colour maps and one shared emission map for a wall tile with cols x rows
-    windows. Colours are written in sRGB, as PNG stores them."""
+def window_textures(tints, size=256, cols=5, rows=6, seed=3):
+    """Per-tint wall maps and one shared emission map for a wall tile of cols x rows small
+    windows. Most windows are dark glass; about one in nine is lit, dimly. Colours are
+    written in sRGB, as PNG stores them."""
     rng = random.Random(seed)
-    lit = [1.0, 0.86, 0.55]
-    dark = [0.55, 0.47, 0.46]
-    frame = [0.82, 0.78, 0.76]
-    cell_w, cell_h = size // cols, size // rows
-    lit_cells = {(c, r): rng.random() < 0.27 for c in range(cols) for r in range(rows)}
-    # 0 = wall, 1 = frame, 2 = dark glass, 3 = lit glass
+    cell_w, cell_h = size / cols, size / rows
+    lit_cells = {(c, r): rng.random() < 0.11 for c in range(cols) for r in range(rows)}
+    # 0 = wall, 1 = sill, 2 = dark glass, 3 = lit glass
     kind = []
     for y in range(size):
         for x in range(size):
-            c, r = x // cell_w, y // cell_h
+            c, r = int(x // cell_w), int(y // cell_h)
             fx, fy = (x % cell_w) / cell_w, (y % cell_h) / cell_h
             k = 0
-            if 0.22 < fx < 0.78 and 0.25 < fy < 0.8 and not (c == 0 and r == rows - 1):
-                k = (3 if lit_cells[(c, r)] else 2) if (0.25 < fx < 0.75 and 0.28 < fy < 0.77) else 1
+            if 0.3 < fx < 0.7 and 0.3 < fy < 0.78:
+                k = 3 if lit_cells[(c, r)] else 2
+            elif 0.27 < fx < 0.73 and 0.24 < fy <= 0.3:
+                k = 1
             kind.append(k)
 
     def save(name, colours):
@@ -515,14 +524,15 @@ def window_textures(tints, size=256, cols=4, rows=4, seed=3):
     bases = []
     for i, t in enumerate(tints):
         wall = srgb(t)
-        frame = tuple(min(1, c * 1.06) for c in wall)
-        bases.append(save(f"city_windows_{i}", [wall, frame, srgb("#a8857a"), srgb("#ffd98e")]))
-    emit = save("city_windows_emit", [(0, 0, 0), (0, 0, 0), (0, 0, 0), srgb("#ffd98e")])
+        sill = tuple(min(1, c * 1.08) for c in wall)
+        glass = tuple(c * 0.62 for c in wall)
+        bases.append(save(f"city_windows_{i}", [wall, sill, glass, srgb("#f3c784")]))
+    emit = save("city_windows_emit", [(0, 0, 0), (0, 0, 0), (0, 0, 0), srgb("#f3c784")])
     return bases, emit
 
 
-# One wall tile covers this many metres: 4 windows across, 4 floors up.
-TILE_W, TILE_H = 9.0, 10.0
+# One wall tile covers this many metres: 5 windows across, 6 floors up.
+TILE_W, TILE_H = 11.0, 18.0
 
 
 def city_material(key, base_img, emit_img):
@@ -538,7 +548,8 @@ def city_material(key, base_img, emit_img):
     et.image = emit_img
     et.interpolation = "Closest"
     nt.links.new(et.outputs["Color"], p.inputs["Emission Color"])
-    p.inputs["Emission Strength"].default_value = 1.3
+    # Faint: a lamp behind a curtain, well under the bloom threshold.
+    p.inputs["Emission Strength"].default_value = 0.35
     p.inputs["Roughness"].default_value = 0.9
     return m
 
@@ -555,7 +566,7 @@ def box_uv(obj):
         for loop in f.loops:
             co = obj.matrix_world @ loop.vert.co
             if abs(n.z) > 0.7:
-                loop[uv].uv = (0.02, 0.98)  # top-left window-free corner
+                loop[uv].uv = (0.01, 0.01)  # a wall texel, no window
             elif abs(n.x) > abs(n.y):
                 loop[uv].uv = (co.y / TILE_W, co.z / TILE_H)
             else:
@@ -564,75 +575,179 @@ def box_uv(obj):
     bm.free()
 
 
-def build_city():
-    tints = ["#e8c3b0", "#dbb2a2", "#efd2bb", "#d6a998"]
-    bases, emit_img = window_textures(tints)
-    mats = [city_material(f"city{i}", img, emit_img) for i, img in enumerate(bases)]
-    plain = mat("cityPlain", "#d9b4a2", roughness=0.9)
-    accent = mat("cityAccent", "#c9a28f", roughness=0.9)
-    rng = random.Random(7)
-    blocks = {m.name: [] for m in mats}
-    extras = []
+class City:
+    """Collects city pieces: window-textured walls per tint, plain trims and roofs."""
 
-    def tower(x, z, w, d, top, m):
-        o = span("CityBlock", x - w / 2, x + w / 2, -60.0, top, z - d / 2, z + d / 2, m, G_CITY)
+    def __init__(self):
+        tints = ["#f2d2c0", "#e8c2b1", "#f6dcc6", "#e6bcaa"]
+        bases, emit = window_textures(tints)
+        self.walls = [city_material(f"city{i}", img, emit) for i, img in enumerate(bases)]
+        self.trim = mat("cityTrim", "#f1dccb", roughness=0.85)
+        self.roof = mat("cityRoof", "#c9a08f", roughness=0.9)
+        self.dome_mat = mat("cityDome", "#e2b7a6", roughness=0.7)
+        self.dark = mat("cityDark", "#8f6f66", roughness=0.9)
+        self.clock = mat("cityClock", "#f6efe1", roughness=0.6)
+        self.by_wall = {m.name: [] for m in self.walls}
+        self.details = []
+
+    def wall(self, x, z, w, d, y0, y1, m):
+        o = span("CityBlock", x - w / 2, x + w / 2, y0, y1, z - d / 2, z + d / 2, m, G_CITY)
         box_uv(o)
-        blocks[m.name].append(o)
+        self.by_wall[m.name].append(o)
+
+    def add(self, o):
+        self.details.append(o)
         return o
 
+    def cornice(self, x, z, w, d, y):
+        self.add(span("Cornice", x - w / 2 - 0.35, x + w / 2 + 0.35, y, y + 0.55, z - d / 2 - 0.35, z + d / 2 + 0.35, self.trim, G_CITY))
+
+    def roof_bits(self, rng, x, z, w, d, y):
+        r = rng.random()
+        if r < 0.3:  # water tank on stilts
+            tx, tz = x + rng.uniform(-w / 4, w / 4), z + rng.uniform(-d / 4, d / 4)
+            for dx, dz in ((-0.6, -0.6), (0.6, -0.6), (-0.6, 0.6), (0.6, 0.6)):
+                self.add(span("TankLeg", tx + dx - 0.07, tx + dx + 0.07, y, y + 1.0, tz + dz - 0.07, tz + dz + 0.07, self.dark, G_CITY))
+            self.add(cylinder("Tank", (tx, y + 1.0, tz), 0.95, 1.5, self.roof, G_CITY, verts=12))
+            self.add(cone("TankLid", (tx, y + 2.5, tz), 1.05, 0.08, 0.6, self.roof, G_CITY, verts=12))
+        elif r < 0.5:  # stair hut and an AC box
+            self.add(span("RoofHut", x - 1.4, x + 0.6, y, y + 2.4, z - 1.0, z + 1.0, self.trim, G_CITY))
+            self.add(span("RoofAC", x + 1.0, x + 2.2, y, y + 0.8, z + 0.6, z + 1.4, self.dark, G_CITY))
+        elif r < 0.65:  # antenna mast
+            self.add(cylinder("Antenna", (x + rng.uniform(-1, 1), y, z), 0.07, rng.uniform(3, 6), self.dark, G_CITY, verts=6))
+
+    # Archetypes ------------------------------------------------------------------------
+
+    def block(self, rng, x, z, w, d, h, m):
+        self.wall(x, z, w, d, -60.0, h, m)
+        self.cornice(x, z, w, d, h)
+        self.roof_bits(rng, x, z, w, d, h + 0.55)
+
+    def setback(self, rng, x, z, w, d, h, m):
+        self.wall(x, z, w, d, -60.0, h, m)
+        self.cornice(x, z, w, d, h)
+        h2 = h + rng.uniform(4, 8)
+        self.wall(x, z, w * 0.68, d * 0.68, h + 0.55, h2, m)
+        self.cornice(x, z, w * 0.68, d * 0.68, h2)
+        self.roof_bits(rng, x, z, w * 0.68, d * 0.68, h2 + 0.55)
+
+    def dome(self, rng, x, z, w, d, h, m):
+        self.wall(x, z, w, d, -60.0, h, m)
+        self.cornice(x, z, w, d, h)
+        r = min(w, d) * 0.36
+        self.add(cylinder("Drum", (x, h + 0.55, z), r, 2.4, self.trim, G_CITY, verts=24))
+        self.add(span("DrumBand", x - r - 0.15, x + r + 0.15, h + 2.95, h + 3.25, z - r - 0.15, z + r + 0.15, self.trim, G_CITY))
+        self.add(sphere("Dome", (x, h + 2.95, z), r * 1.02, self.dome_mat, G_CITY, scale=(1, 0.95, 1), subdiv=3, smooth=True))
+        self.add(cylinder("Finial", (x, h + 2.95 + r * 0.95, z), 0.12, 1.6, self.dark, G_CITY, verts=8))
+
+    def deco(self, rng, x, z, w, d, h, m):
+        """Stepped art-deco tower with a spire."""
+        y = h
+        self.wall(x, z, w, d, -60.0, y, m)
+        self.cornice(x, z, w, d, y)
+        for k, (f, rise) in enumerate(((0.76, 5.0), (0.54, 4.0), (0.34, 3.0))):
+            y2 = y + 0.55 + rise
+            self.wall(x, z, w * f, d * f, y + 0.55, y2, m)
+            self.cornice(x, z, w * f, d * f, y2)
+            y = y2
+        self.add(cone("Spire", (x, y + 0.55, z), w * 0.12, 0.04, 7.5, self.trim, G_CITY, verts=8))
+
+    def clock_tower(self, rng, x, z, h, m):
+        w = 7.0
+        self.wall(x, z, w, w, -60.0, h, m)
+        self.cornice(x, z, w, w, h)
+        top = h + 0.55 + 6.5
+        self.add(span("ClockStage", x - 2.9, x + 2.9, h + 0.55, top, z - 2.9, z + 2.9, self.trim, G_CITY, bevel=0.1))
+        for ang in range(4):
+            a = ang * math.pi / 2
+            cx, cz = x + math.sin(a) * 2.95, z + math.cos(a) * 2.95
+            bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=1.75, depth=0.2, location=b(cx, h + 0.55 + 3.3, cz))
+            o = bpy.context.active_object
+            o.rotation_euler = (math.pi / 2, 0, -a)
+            self.add(finish(o, "ClockFace", self.clock, G_CITY, smooth=True))
+            # Hands, roughly ten to two.
+            for hand_len, rot in ((1.1, 0.5), (1.4, -0.9)):
+                hx = cx + math.sin(a) * 0.12
+                hz = cz + math.cos(a) * 0.12
+                bpy.ops.mesh.primitive_cube_add(size=1, location=b(hx, h + 0.55 + 3.3, hz))
+                o = bpy.context.active_object
+                o.scale = (0.12, 0.04, hand_len)
+                o.rotation_euler = (0, rot, -a)
+                bpy.context.view_layer.update()
+                o.location = Vector(b(hx, h + 0.55 + 3.3, hz)) + o.matrix_world.to_3x3() @ Vector((0, 0, hand_len / 2))
+                self.add(finish(o, "ClockHand", self.dark, G_CITY))
+        self.cornice(x, z, 5.8, 5.8, top)
+        bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=4.6, radius2=0.1, depth=7.0, location=b(x, top + 0.55 + 3.5, z))
+        o = bpy.context.active_object
+        o.rotation_euler = (0, 0, math.pi / 4)
+        self.add(finish(o, "ClockRoof", self.roof, G_CITY))
+        self.add(cylinder("ClockFinial", (x, top + 7.5, z), 0.1, 2.0, self.dark, G_CITY, verts=6))
+
+    def done(self):
+        for m in self.walls:
+            if self.by_wall[m.name]:
+                join(self.by_wall[m.name], f"City_{m.name[2:]}")
+        if self.details:
+            join(self.details, "City_Details")
+
+
+def build_city():
+    city = City()
+    rng = random.Random(7)
+
+    # Landmarks placed inside the broadcast view (camera at z ~ 15 looking down -z, about
+    # ±0.55 m sideways per metre of distance), so the skyline always shows them.
+    landmarks = [
+        ("clock", 24, -68, 3), ("clock", -62, -128, 7),
+        ("dome", -26, -58, 0), ("dome", 8, -96, 4), ("dome", 46, -84, 2), ("dome", -16, -138, 8),
+        ("deco", -42, -86, 4), ("deco", 58, -116, 7), ("deco", -2, -158, 9), ("deco", 32, -146, 8),
+    ]
+    taken = []
+    for kind, x, z, h in landmarks:
+        m = rng.choice(city.walls)
+        if kind == "clock":
+            city.clock_tower(rng, x, z, h, m)
+        elif kind == "dome":
+            city.dome(rng, x, z, rng.uniform(10, 13), rng.uniform(10, 13), h, m)
+        else:
+            city.deco(rng, x, z, rng.uniform(11, 14), rng.uniform(11, 14), h, m)
+        taken.append((x, z))
+
     step = 11.0
-    for gx in range(-13, 14):
-        for gz in range(-15, 3):
+    for gx in range(-14, 15):
+        for gz in range(-17, 3):
             x = gx * step + rng.uniform(-3, 3)
             z = gz * step + rng.uniform(-3, 3)
             dist = math.hypot(x, z)
-            if (abs(x) < 20 and z > -34) or dist > 170:
+            if (abs(x) < 22 and z > -36) or dist > 185:
                 continue
-            w, d = rng.uniform(6, 9.5), rng.uniform(6, 9.5)
-            # Neighbours stay below the roof so it feels high up; towers rise further back.
-            top = rng.uniform(-16, -2) + max(0.0, dist - 40) * rng.uniform(0.07, 0.2)
-            m = rng.choice(mats)
-            tower(x, z, w, d, top, m)
+            if any(math.hypot(x - lx, z - lz) < 12 for lx, lz in taken):
+                continue
+            w, d = rng.uniform(6, 10), rng.uniform(6, 10)
+            # The camera sits about 6 m above the roof and its frame ends ~3° above the
+            # horizon, so a block shows sky above it only if its top is under
+            # 6 + 0.055 * distance. Near blocks stay below the roof (it feels high up), the
+            # middle band reaches the skyline, and only landmarks poke above it.
+            limit = 6 + 0.055 * dist
+            if dist < 55:
+                h = rng.uniform(-14, -3)
+            elif dist < 100:
+                h = rng.uniform(-0.3, 0.45) * limit
+            else:
+                h = rng.uniform(0.0, 0.6) * limit
+            m = rng.choice(city.walls)
             r = rng.random()
-            if r < 0.22 and top > 4:  # setback crown
-                tower(x, z, w * 0.65, d * 0.65, top + rng.uniform(3, 7), m)
-            elif r < 0.32:  # rooftop water tank
-                extras.append(cylinder("CityTank", (x + rng.uniform(-1.5, 1.5), top + 0.8, z), 1.0, 1.6, plain, G_CITY, verts=12))
-                extras.append(cone("CityTankLid", (x, top + 2.4, z), 1.1, 0.1, 0.6, plain, G_CITY, verts=12))
-                for dx, dz in ((-0.7, -0.7), (0.7, 0.7)):
-                    extras.append(span("CityTankLeg", x + dx - 0.08, x + dx + 0.08, top, top + 0.8, z + dz - 0.08, z + dz + 0.08, accent, G_CITY))
-            elif r < 0.4:  # antenna
-                extras.append(cylinder("CityAntenna", (x, top, z), 0.08, rng.uniform(3, 7), accent, G_CITY, verts=6))
-            elif r < 0.47 and dist > 45:  # dome
-                extras.append(sphere("CityDome", (x, top, z), min(w, d) * 0.42, plain, G_CITY, scale=(1, 0.8, 1), subdiv=2, smooth=True))
-
-    # Landmarks on the skyline: a clock tower and two tall stepped towers.
-    def landmark_clock(x, z):
-        m = mats[1]
-        tower(x, z, 7, 7, 26, m)
-        tower(x, z, 5, 5, 34, m)
-        extras.append(cone("ClockRoof", (x, 34, z), 3.9, 0.2, 6, accent, G_CITY, verts=4))
-        bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=1.6, depth=0.2, location=b(x, 31, z + 2.55))
-        o = bpy.context.active_object
-        o.rotation_euler = (math.pi / 2, 0, 0)
-        extras.append(finish(o, "ClockFace", mat("card", "#f6efe1"), G_CITY, smooth=True))
-
-    def landmark_stepped(x, z, h):
-        m = mats[2]
-        tower(x, z, 12, 12, h, m)
-        tower(x, z, 8.5, 8.5, h + 7, m)
-        tower(x, z, 5, 5, h + 12, m)
-        extras.append(cone("Spire", (x, h + 12, z), 2.2, 0.05, 9, accent, G_CITY, verts=6))
-
-    landmark_clock(22, -58)
-    landmark_stepped(-38, -72, 38)
-    landmark_stepped(58, -90, 44)
-
-    for m in mats:
-        if blocks[m.name]:
-            join(blocks[m.name], f"City_{m.name[2:]}")
-    if extras:
-        join(extras, "City_Details")
+            if r < 0.5:
+                city.block(rng, x, z, w, d, h, m)
+            elif r < 0.75:
+                city.setback(rng, x, z, w, d, h, m)
+            elif r < 0.85 and dist > 45:
+                city.dome(rng, x, z, w, d, h, m)
+            elif r < 0.92 and dist > 70:
+                city.deco(rng, x, z, w, d, h, m)
+            else:  # slender tower
+                city.block(rng, x, z, w * 0.6, d * 0.6, h + rng.uniform(6, 14), m)
+    city.done()
 
 
 # --- light and bake -------------------------------------------------------------------------
@@ -643,12 +758,12 @@ def setup_lighting():
     scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes["Background"]
-    bg.inputs["Color"].default_value = (*hex_rgb("#f0c690"), 1.0)
-    bg.inputs["Strength"].default_value = 0.5
+    bg.inputs["Color"].default_value = (*hex_rgb("#b8a2bd"), 1.0)  # cool fill: warm/cool contrast
+    bg.inputs["Strength"].default_value = 0.6
 
     sun_data = bpy.data.lights.new("Sun", "SUN")
-    sun_data.energy = 4.4
-    sun_data.angle = math.radians(2.5)
+    sun_data.energy = 5.2
+    sun_data.angle = math.radians(1.6)
     sun_data.color = hex_rgb(PAL["sun"])
     sun = bpy.data.objects.new("Sun", sun_data)
     scene.collection.objects.link(sun)
@@ -767,6 +882,8 @@ def main():
     build_city()
     setup_lighting()
     enable_gpu()
+    for o in col(G_CITY).objects:
+        o.visible_shadow = False  # low sun and tall blocks: keep the city's shadow off the roof
     size = 1024 if FAST else 2048
     bake_group(G_FLOOR, "Floor", size)
     bake_group(G_STRUCT, "Structure", size)
