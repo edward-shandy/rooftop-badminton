@@ -1,0 +1,103 @@
+// Match scoring: rally-point games, deuce, a points cap, best of 1 or 3, who serves and
+// from which court. Pure logic: no Three.js imports in src/game.
+
+import type { Side } from './court';
+
+export interface MatchConfig {
+  /** Points needed to win a game: 11 (default) or 21. */
+  pointsToWin: 11 | 21;
+  /** Games in the match: best of 1 or best of 3. */
+  bestOf: 1 | 3;
+}
+
+export const DEFAULT_MATCH: MatchConfig = { pointsToWin: 11, bestOf: 1 };
+
+/** The service court: right when the server's score is even, left when it is odd. */
+export type Court = 'right' | 'left';
+
+export interface PointResult {
+  winner: Side;
+  /** Set when this point finished a game. */
+  gameWinner: Side | null;
+  /** Set when this point finished the match. */
+  matchWinner: Side | null;
+}
+
+export class Match {
+  readonly config: MatchConfig;
+  /** Points in the current game. */
+  score: Record<Side, number> = { near: 0, far: 0 };
+  /** Games won. */
+  games: Record<Side, number> = { near: 0, far: 0 };
+  /** Finished games' scores, oldest first. */
+  history: Record<Side, number>[] = [];
+  server: Side;
+  winner: Side | null = null;
+
+  constructor(config: MatchConfig = DEFAULT_MATCH, firstServer: Side = 'near') {
+    this.config = config;
+    this.server = firstServer;
+  }
+
+  /** The cap: at 11 points a game ends at 15, at 21 points it ends at 30, whatever the lead. */
+  get cap(): number {
+    return this.config.pointsToWin === 11 ? 15 : 30;
+  }
+
+  get gamesToWin(): number {
+    return Math.ceil(this.config.bestOf / 2);
+  }
+
+  get over(): boolean {
+    return this.winner !== null;
+  }
+
+  /** Which court the server serves from (and the receiver receives in). */
+  get court(): Court {
+    return this.score[this.server] % 2 === 0 ? 'right' : 'left';
+  }
+
+  /** Both players one point from the game but level, e.g. 10–10 at 11 points. */
+  get deuce(): boolean {
+    const { near, far } = this.score;
+    return near === far && near >= this.config.pointsToWin - 1;
+  }
+
+  /** The side that wins the game with its next point, if any. */
+  get gamePoint(): Side | null {
+    for (const side of ['near', 'far'] as const) {
+      const other = side === 'near' ? 'far' : 'near';
+      const s = this.score[side] + 1;
+      if (this.wins(s, this.score[other])) return side;
+    }
+    return null;
+  }
+
+  private wins(mine: number, theirs: number): boolean {
+    const target = this.config.pointsToWin;
+    return mine >= this.cap || (mine >= target && mine - theirs >= 2);
+  }
+
+  /** Records a rally won by `winner`. Rally-point scoring: the winner also serves next. */
+  point(winner: Side): PointResult {
+    if (this.over) throw new Error('match is over');
+    const loser = winner === 'near' ? 'far' : 'near';
+    this.score[winner]++;
+    this.server = winner;
+    const result: PointResult = { winner, gameWinner: null, matchWinner: null };
+    if (this.wins(this.score[winner], this.score[loser])) {
+      result.gameWinner = winner;
+      this.games[winner]++;
+      this.history.push({ ...this.score });
+      if (this.games[winner] >= this.gamesToWin) {
+        this.winner = winner;
+        result.matchWinner = winner;
+      } else {
+        this.score = { near: 0, far: 0 };
+        // The winner of a game serves first in the next one.
+        this.server = winner;
+      }
+    }
+    return result;
+  }
+}

@@ -22,3 +22,23 @@ export function isIn(x: number, z: number, mode: 'singles' | 'doubles' = 'single
   const halfWidth = (mode === 'singles' ? COURT.widthSingles : COURT.widthDoubles) / 2;
   return Math.abs(x) <= halfWidth && Math.abs(z) <= HALF_LENGTH;
 }
+
+/** Which half of a side the right/left service court is in: sign of x. */
+export function serviceCourtSign(side: Side, court: 'right' | 'left'): number {
+  // The near player faces -z, so their right is +x; the far player's right is -x.
+  const right = side === 'near' ? 1 : -1;
+  return court === 'right' ? right : -right;
+}
+
+/**
+ * Whether a serve landing at (x, z) is in the receiver's service court (singles): past the
+ * short service line, inside the back line and singles sideline, on the court's half of the
+ * centre line. Lines count as in.
+ */
+export function isInServiceCourt(x: number, z: number, receiver: Side, court: 'right' | 'left'): boolean {
+  if (sideOf(z) !== receiver) return false;
+  const depth = Math.abs(z);
+  if (depth < COURT.shortServiceFromNet || depth > HALF_LENGTH) return false;
+  const s = serviceCourtSign(receiver, court);
+  return x * s >= -COURT.lineWidth / 2 && Math.abs(x) <= COURT.widthSingles / 2;
+}

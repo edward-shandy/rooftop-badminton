@@ -15,7 +15,7 @@ npm test             # game logic tests (Vitest)
 npm run assets:blockout   # rebuild public/assets/rooftop_blockout.glb with Blender, headless
 ```
 
-Controls: `WASD` or arrow keys to move, `Shift` to run, `Z` (or `J`) for a power shot — clear, or smash when the shuttle is high — and `X` (or `K`) for a soft shot — drop, or net shot near the net. Press a beat before the shuttle reaches you; hold left or right while hitting to aim down a line. `?demo` lets the practice partner play both sides.
+Controls: `WASD` or arrow keys to move, `Shift` to run, `Z` (or `J`) for a power shot — clear, or smash when the shuttle is high — and `X` (or `K`) for a soft shot — drop, or net shot near the net. Press a beat before the shuttle reaches you; hold left or right while hitting to aim down a line. The start menu picks the computer's level (Mudah, Normal, Sulit), points per game (11 or 21) and best of 1 or 3, or Latihan (endless practice rallies). `Esc` pauses, `Enter` starts or replays. `?demo` lets the computer play both sides.
 
 ## Layout
 

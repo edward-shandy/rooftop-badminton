@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COURT, HALF_LENGTH, isIn, sideOf } from './court';
+import { COURT, HALF_LENGTH, isIn, isInServiceCourt, serviceCourtSign, sideOf } from './court';
 import { clampToHalf, createPlayer, stepPlayer } from './player';
 
 describe('court', () => {
@@ -65,5 +65,23 @@ describe('player movement', () => {
     far.z = 5;
     clampToHalf(far);
     expect(far.z).toBeLessThan(0);
+  });
+});
+
+describe('service courts', () => {
+  it('puts the near right court at +x and the far right court at -x', () => {
+    expect(serviceCourtSign('near', 'right')).toBe(1);
+    expect(serviceCourtSign('far', 'right')).toBe(-1);
+    expect(serviceCourtSign('far', 'left')).toBe(1);
+  });
+
+  it('accepts a serve only in the right service court', () => {
+    // Near serves from the right court into the far right court (x < 0).
+    expect(isInServiceCourt(-1, -4, 'far', 'right')).toBe(true);
+    expect(isInServiceCourt(1, -4, 'far', 'right')).toBe(false);
+    expect(isInServiceCourt(-1, -1.5, 'far', 'right')).toBe(false); // short of the line
+    expect(isInServiceCourt(-1, -6.8, 'far', 'right')).toBe(false); // long
+    expect(isInServiceCourt(-2.7, -4, 'far', 'right')).toBe(false); // wide in singles
+    expect(isInServiceCourt(1, 4, 'near', 'right')).toBe(true);
   });
 });
