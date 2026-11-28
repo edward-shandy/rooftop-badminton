@@ -1,4 +1,5 @@
 import type { GameConfig, Level, Mode } from '../game/game';
+import { T } from './strings';
 
 const STORE_KEY = 'rooftop-badminton:menu';
 
@@ -42,21 +43,21 @@ export class Menu {
       `<div class="menu" hidden>
         <div class="menu-card">
           <h1>Rooftop<br/>Badminton</h1>
-          <p class="tagline">Main badminton sore-sore di atap kota.</p>
-          <div class="menu-row"><span>Lawan</span>
+          <p class="tagline">${T.tagline}</p>
+          <div class="menu-row"><span>${T.opponent}</span>
             <div class="chips" data-key="level">
-              <button data-v="easy">Mudah</button><button data-v="normal">Normal</button><button data-v="hard">Sulit</button>
+              <button data-v="easy">${T.level.easy}</button><button data-v="normal">${T.level.normal}</button><button data-v="hard">${T.level.hard}</button>
             </div></div>
-          <div class="menu-row"><span>Poin per game</span>
+          <div class="menu-row"><span>${T.pointsPerGame}</span>
             <div class="chips" data-key="points"><button data-v="11">11</button><button data-v="21">21</button></div></div>
-          <div class="menu-row"><span>Jumlah game</span>
-            <div class="chips" data-key="bestOf"><button data-v="1">1 game</button><button data-v="3">Best of 3</button></div></div>
+          <div class="menu-row"><span>${T.games}</span>
+            <div class="chips" data-key="bestOf"><button data-v="1">${T.oneGame}</button><button data-v="3">${T.bestOf3}</button></div></div>
           <div class="menu-actions">
-            <button class="btn primary" data-act="match">Main <kbd>Enter</kbd></button>
-            <button class="btn" data-act="practice">Latihan</button>
-            <button class="btn ghost" data-act="resume" hidden>Lanjut <kbd>Esc</kbd></button>
+            <button class="btn primary" data-act="match">${T.play} <kbd>Enter</kbd></button>
+            <button class="btn" data-act="practice">${T.practice}</button>
+            <button class="btn ghost" data-act="resume" hidden>${T.resume} <kbd>Esc</kbd></button>
           </div>
-          <p class="controls"><kbd>WASD</kbd> gerak · <kbd>Shift</kbd> lari · <kbd>Z</kbd> keras (clear/smash) · <kbd>X</kbd> halus (drop/net) · tekan sesaat sebelum kok sampai</p>
+          <p class="controls">${T.controls}</p>
         </div>
       </div>`,
     );
@@ -97,6 +98,8 @@ export class Menu {
   start(mode: Mode): void {
     const c = this.choices;
     this.hide();
+    // Drop focus from the clicked button so Space (a shot key) cannot press it again.
+    (document.activeElement as HTMLElement | null)?.blur();
     this.onStart({ mode, level: c.level, match: { pointsToWin: c.points, bestOf: c.bestOf } });
   }
 

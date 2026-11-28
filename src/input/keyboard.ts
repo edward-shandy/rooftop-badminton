@@ -1,11 +1,17 @@
 import type { MoveInput } from '../game/player';
 import type { Button } from '../game/shots';
 
+/**
+ * F (smash / clear) and Space (drop / net shot) sit under the left hand next to WASD. J/K
+ * suit players who hit with the right hand, Z/X players who move with the arrow keys.
+ */
 const PRESS_KEYS: Record<string, Button> = {
-  KeyZ: 'power',
+  KeyF: 'power',
+  Space: 'soft',
   KeyJ: 'power',
-  KeyX: 'soft',
   KeyK: 'soft',
+  KeyZ: 'power',
+  KeyX: 'soft',
 };
 
 /** Tracks held keys by physical position (`KeyboardEvent.code`), so it works on any layout. */
@@ -20,7 +26,11 @@ export class Keyboard {
       const button = PRESS_KEYS[e.code];
       if (button && !e.repeat) this.presses.push(button);
     });
-    target.addEventListener('keyup', (e) => this.held.delete(e.code));
+    target.addEventListener('keyup', (e) => {
+      // Space is a shot key: never let it also press a focused button or scroll the page.
+      if (e.code === 'Space') e.preventDefault();
+      this.held.delete(e.code);
+    });
     target.addEventListener('blur', () => this.held.clear());
   }
 

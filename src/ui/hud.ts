@@ -3,8 +3,7 @@ import type { Level, Mode } from '../game/game';
 import type { Match } from '../game/match';
 import type { EndReason } from '../game/rally';
 import type { Quality, ShotType } from '../game/shots';
-
-const LEVEL_NAME: Record<Level, string> = { easy: 'Mudah', normal: 'Normal', hard: 'Sulit' };
+import { T } from './strings';
 
 /**
  * The HTML layer over the game: the score (match) or rally counter (practice), hit
@@ -33,22 +32,22 @@ export class Hud {
   constructor(root: HTMLElement) {
     root.insertAdjacentHTML(
       'beforeend',
-      `<div class="rally-pill" hidden><span class="label">Rally</span><b class="count">0</b><span class="best">Terbaik 0</span></div>
+      `<div class="rally-pill" hidden><span class="label">${T.rally}</span><b class="count">0</b><span class="best">${T.best(0)}</span></div>
        <div class="score-pill" hidden>
-         <div class="who near"><span class="avatar">Kamu</span><span class="games"></span></div>
+         <div class="who near"><span class="avatar">${T.you}</span><span class="games"></span></div>
          <b class="pts near">0</b><b class="pts far">0</b>
-         <div class="who far"><span class="games"></span><span class="avatar cpu">CPU<small></small></span></div>
+         <div class="who far"><span class="games"></span><span class="avatar cpu">${T.cpu}<small></small></span></div>
        </div>
        <div class="score-tag" hidden></div>
        <div class="pop" hidden></div>
        <div class="banner" hidden><span class="big"></span><span class="sub"></span></div>
-       <div class="serve-hint" hidden><kbd>Z</kbd> servis tinggi &nbsp;·&nbsp; <kbd>X</kbd> servis pendek</div>
+       <div class="serve-hint" hidden>${T.serveHint}</div>
        <div class="result" hidden>
          <div class="result-card">
            <h2></h2><p class="games-line"></p>
            <div class="menu-actions">
-             <button class="btn primary" data-act="again">Main lagi <kbd>Enter</kbd></button>
-             <button class="btn" data-act="menu">Menu</button>
+             <button class="btn primary" data-act="again">${T.playAgain} <kbd>Enter</kbd></button>
+             <button class="btn" data-act="menu">${T.menu}</button>
            </div>
          </div>
        </div>`,
@@ -79,7 +78,7 @@ export class Hud {
     this.result.hidden = true;
     this.banner.hidden = true;
     this.pop.hidden = true;
-    this.cpuLevel.textContent = LEVEL_NAME[level];
+    this.cpuLevel.textContent = T.level[level];
     this.lastScore = '';
   }
 
@@ -89,7 +88,7 @@ export class Hud {
       this.rally.textContent = text;
       bump(this.rally);
     }
-    this.best.textContent = `Terbaik ${best}`;
+    this.best.textContent = T.best(best);
   }
 
   setScore(match: Match, serving: boolean): void {
@@ -111,8 +110,8 @@ export class Hud {
     if (!match.over) {
       const gp = match.gamePoint;
       const isMatchPoint = gp && match.games[gp] + 1 >= match.gamesToWin;
-      if (match.deuce) tag = 'Deuce';
-      else if (gp) tag = isMatchPoint ? (gp === 'near' ? 'Match point!' : 'Match point lawan') : gp === 'near' ? 'Game point!' : 'Game point lawan';
+      if (match.deuce) tag = T.deuce;
+      else if (gp) tag = isMatchPoint ? (gp === 'near' ? T.matchPoint : T.cpuMatchPoint) : gp === 'near' ? T.gamePoint : T.cpuGamePoint;
     }
     this.tag.textContent = tag;
     this.tag.hidden = !tag;
@@ -127,14 +126,14 @@ export class Hud {
   hit(side: Side, shot: ShotType, quality: Quality): void {
     if (side !== 'near' || shot.startsWith('serve')) return;
     let text: string | null = null;
-    if (quality === 'perfect') text = shot === 'smash' ? 'SMASH!' : 'PERFECT!';
-    else if (shot === 'smash') text = 'SMASH!';
-    else if (quality === 'weak') text = 'Telat…';
+    if (quality === 'perfect') text = shot === 'smash' ? T.smash : T.perfect;
+    else if (shot === 'smash') text = T.smash;
+    else if (quality === 'weak') text = T.late;
     if (text) this.showPop(text, quality, 0.9);
   }
 
   whiff(): void {
-    this.showPop('Meleset!', 'weak', 0.7);
+    this.showPop(T.miss, 'weak', 0.7);
   }
 
   private showPop(text: string, cls: string, seconds: number): void {
@@ -149,16 +148,16 @@ export class Hud {
   /** Result of a rally. `gameWon` adds the game call. */
   point(winner: Side, reason: EndReason, mode: Mode, gameWon: Side | null, score: string): void {
     let big: string;
-    if (reason === 'fault') big = 'FAULT!';
-    else if (reason === 'net') big = 'NET!';
-    else if (reason === 'out') big = 'OUT!';
-    else if (mode === 'practice') big = winner === 'near' ? 'MASUK!' : 'Lolos…';
-    else big = winner === 'near' ? 'POIN!' : 'Poin lawan';
-    let sub = mode === 'match' ? (winner === 'near' ? 'Poin untukmu' : 'Poin untuk CPU') : '';
-    if (reason === 'fault') sub = 'Servis keluar kotak';
+    if (reason === 'fault') big = T.fault;
+    else if (reason === 'net') big = T.net;
+    else if (reason === 'out') big = T.out;
+    else if (mode === 'practice') big = winner === 'near' ? T.in : T.missed;
+    else big = winner === 'near' ? T.point : T.cpuPoint;
+    let sub = mode === 'match' ? (winner === 'near' ? T.yourPoint : T.cpusPoint) : '';
+    if (reason === 'fault') sub = T.faultSub;
     if (gameWon) {
-      big = 'GAME!';
-      sub = `${gameWon === 'near' ? 'Kamu' : 'CPU'} menang game ini · ${score}`;
+      big = T.game;
+      sub = T.gameSub(gameWon === 'near', score);
     }
     this.banner.querySelector('.big')!.textContent = big;
     this.sub.textContent = sub;
@@ -171,7 +170,7 @@ export class Hud {
 
   showResult(match: Match): void {
     const won = match.winner === 'near';
-    this.result.querySelector('h2')!.textContent = won ? 'MENANG!' : 'Kalah…';
+    this.result.querySelector('h2')!.textContent = won ? T.win : T.lose;
     this.result.querySelector('.games-line')!.textContent = match.history.map((g) => `${g.near}–${g.far}`).join('  ·  ');
     this.result.className = `result ${won ? 'win' : 'lose'}`;
     this.result.hidden = false;

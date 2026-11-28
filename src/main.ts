@@ -73,7 +73,10 @@ menu.onResume = () => {
   paused = false;
   menu.hide();
 };
-hud.onAgain = () => lastConfig && startGame(lastConfig);
+hud.onAgain = () => {
+  (document.activeElement as HTMLElement | null)?.blur();
+  if (lastConfig) startGame(lastConfig);
+};
 hud.onMenu = () => {
   game = null;
   menu.show(false);

@@ -61,10 +61,13 @@ Kamera siaran tetap di belakang sisi pemain, agak tinggi (kurang lebih 6–7 m d
 | Tombol | Aksi |
 |---|---|
 | `WASD` / panah | Gerak |
-| `Shift` | Lari / dash |
-| `Z` | **Pukulan keras.** Kalau kok tinggi di atas kepala → smash (dengan lompatan). Kalau rendah atau di belakang → clear tinggi ke belakang lapangan lawan |
-| `X` | **Pukulan halus.** Kalau dekat net → net shot. Kalau jauh → drop yang jatuh dekat net lawan |
+| `Shift` | Lari |
+| `F` | **Smash.** Kalau kok tinggi di atas kepala → smash (dengan lompatan). Kalau rendah atau di belakang → clear tinggi ke belakang lapangan lawan. Juga servis tinggi |
+| `Space` | **Drop.** Kalau dekat net → net shot. Kalau jauh → drop yang jatuh dekat net lawan. Juga servis pendek |
+| `J` / `K`, `Z` / `X` | Alternatif untuk `F` / `Space` (main dengan tangan kanan atau tombol panah) |
 | Arah gerak saat memukul | Mengarahkan kok ke kiri/kanan |
+
+Semua teks di game berbahasa Inggris (default), dikumpulkan di `src/ui/strings.ts`.
 
 Kontrol sentuh (M6): joystick virtual + 2 tombol besar.
 
@@ -235,6 +238,7 @@ Centang kalau sudah selesai.
 | 2026-11-28 | Bayangan daun berasal dari pohon "bayangan saja" di luar atap, searah matahari. Pohon itu ikut saat bake tapi tidak diekspor. Arah matahari Blender harus sama dengan `SUN_DIRECTION` di `stage.ts` supaya bayangan pemain (realtime, jatuh di lapisan `ShadowMaterial`) searah dengan bayangan bake |
 | 2026-11-28 | Post-processing pakai `postprocessing` 6.39.6: bloom (lampu dan jendela), tone mapping AgX, grading hangat buatan sendiri (split toning + saturasi sedikit turun), vignette, SMAA. N8AO dicoba tapi tidak cocok dengan three r187 (memakai `WebGLMultipleRenderTargets` yang sudah dihapus); AO statis sudah ada di bake. `?low` mematikan bloom dan SMAA |
 | 2026-11-28 | Kota: blok dengan tekstur jendela (4 warna dinding, ±27% jendela menyala dengan emissive), mahkota bertingkat, tandon air, antena, kubah, menara jam, dan dua menara bertingkat. Blok dekat sengaja di bawah atap supaya atap terasa tinggi. Lampu gantung tidak dipasang melintang di sisi dekat kamera |
+| 2026-11-28 | **Kontrol & bahasa (masukan user):** pukulan keras pindah ke `F` (Smash) dan pukulan halus ke `Space` (Drop) supaya dekat dengan WASD; `J`/`K` dan `Z`/`X` tetap jadi alternatif. Semua teks UI jadi bahasa Inggris (istilah "keras/halus" diganti Smash/Drop), dikumpulkan di `src/ui/strings.ts` |
 | 2026-11-28 | **Revisi M3 (masukan user):** (1) kota dibangun dari tipe gedung bervariasi: blok dengan cornice, setback bertingkat, kubah dengan drum dan finial, menara art-deco berpuncak runcing, menara jam beratap limas, plus tandon, rumah tangga dan antena di atap. Landmark diletakkan di dalam pandangan kamera. (2) Jendela kota kecil dan redup tanpa glow: ±11% menyala dengan emissive 0.35, di bawah ambang bloom. (3) Lampu gantung hanya mengikuti pagar kiri, belakang dan kanan, tidak melintang di atas lapangan. (4) Senja: matahari rendah (±14°) dari belakang-kanan berwarna oranye, cahaya langit keunguan untuk kontras hangat-dingin, langit gradasi amber → peach → ungu dengan awan dan glow matahari, kabut oranye, grading dengan bayangan keunguan + highlight amber + kurva S |
 | 2026-11-28 | Kamera siaran sedikit didongakkan (FOV 42°, tepi atas ±7° di atas cakrawala) supaya ada pita langit di atas skyline. Tinggi gedung dibatasi `6 + 0.055 × jarak` supaya langit tetap terlihat; hanya landmark yang boleh menjulang |
 | 2026-11-28 | **AI (M2):** satu kelas `Ai` untuk semua level, termasuk partner latihan (menggantikan `feeder.ts`). AI membaca lintasan dari simulasi yang sama, memilih pukulan, berlari, dan menekan tombol sebelum kontak seperti manusia. Level hanya beda di batas "manusiawi": waktu reaksi, kecepatan lari, error timing, salah posisi, dan seberapa sering smash/net/drop/mengarah ke garis. Hasil simulasi lawan AI Normal: Mudah menang ±19% poin, Normal ±44%, Sulit ±66% |
