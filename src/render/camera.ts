@@ -1,40 +1,54 @@
 import * as THREE from 'three';
 
+export const MIN_ZOOM = 0.8;
+export const MAX_ZOOM = 1.8;
+
 /**
  * The broadcast camera: fixed high behind the near baseline, looking down the court like a
  * TV shot. It only slides a little sideways to follow the player and never rotates freely.
+ * The player's zoom moves it closer to or further from the court along its line of sight;
+ * close up it follows the player more.
  */
 export class BroadcastCamera {
   readonly camera: THREE.PerspectiveCamera;
 
-  /** Camera position when the player stands on the centre line. */
+  /** Camera position at zoom 1 when the player stands on the centre line. */
   private readonly base = new THREE.Vector3(0, 6.8, 16.5);
   /**
    * Point the camera aims at when the player stands on the centre line. Aimed a little high
-   * so the top of the frame reaches ~7° above the horizon: a strip of sunset sky above the
-   * skyline, as in the references.
+   * so the frame shows a strip of sunset sky above the skyline, as in the references.
    */
   private readonly aim = new THREE.Vector3(0, 1.6, -4.5);
-  private static readonly FOV = 42;
-  /** How much of the player's sideways offset the camera and its aim follow. */
-  private readonly followPos = 0.3;
-  private readonly followAim = 0.18;
+  /**
+   * Vertical field of view on landscape screens. Wide on purpose: it shows the skyline and
+   * the sky above it, like the portrait view does. Portrait screens widen it further so the
+   * whole court width fits.
+   */
+  private static readonly FOV = 54;
   /** Past this depth the camera dollies back with the player so their feet stay in frame. */
   private readonly dollyFrom = 4.2;
   private readonly dollyAmount = 0.9;
   private x = 0;
   private z = 0;
+  private zoom = 1;
+  private readonly tmp = new THREE.Vector3();
 
-  constructor(aspect: number) {
+  constructor(aspect: number, zoom = 1) {
     this.camera = new THREE.PerspectiveCamera(BroadcastCamera.FOV, aspect, 0.1, 900);
+    this.zoom = zoom;
+    this.setAspect(aspect);
     this.update(0, 0, 1);
   }
 
   setAspect(aspect: number): void {
     this.camera.aspect = aspect;
-    // Keep the whole court width in view on tall (portrait) screens.
-    this.camera.fov = aspect < 1 ? BroadcastCamera.FOV / Math.max(aspect, 0.55) : BroadcastCamera.FOV;
+    // Portrait: keep the whole court width in view.
+    this.camera.fov = aspect < 1 ? 42 / Math.max(aspect, 0.55) : BroadcastCamera.FOV;
     this.camera.updateProjectionMatrix();
+  }
+
+  setZoom(zoom: number): void {
+    this.zoom = THREE.MathUtils.clamp(zoom, MIN_ZOOM, MAX_ZOOM);
   }
 
   /** Eases towards the player's position. `dt` in seconds. */
@@ -43,7 +57,17 @@ export class BroadcastCamera {
     this.x += (playerX - this.x) * k;
     this.z += (playerZ - this.z) * k;
     const back = Math.max(0, this.z - this.dollyFrom) * this.dollyAmount;
-    this.camera.position.set(this.base.x + this.x * this.followPos, this.base.y + back * 0.25, this.base.z + back);
-    this.camera.lookAt(this.aim.x + this.x * this.followAim, this.aim.y, this.aim.z + back * 0.6);
+    // Close up, the camera tracks the player more so they stay in frame.
+    const close = THREE.MathUtils.clamp((this.zoom - 1) / (MAX_ZOOM - 1), 0, 1);
+    const followPos = 0.3 + 0.5 * close;
+    const followAim = 0.18 + 0.6 * close;
+    const aimX = this.aim.x + this.x * followAim;
+    const aimZ = this.aim.z + back * 0.6 + (this.z - this.aim.z) * 0.45 * close;
+    const aimY = this.aim.y - 0.4 * close;
+    // Slide along the line of sight: zoom 2 halves the distance to the aim point.
+    this.tmp.set(this.base.x + this.x * followPos, this.base.y + back * 0.25, this.base.z + back);
+    this.tmp.sub(this.aim).multiplyScalar(1 / this.zoom);
+    this.camera.position.set(aimX + this.tmp.x, aimY + this.tmp.y, aimZ + this.tmp.z);
+    this.camera.lookAt(aimX, aimY, aimZ);
   }
 }

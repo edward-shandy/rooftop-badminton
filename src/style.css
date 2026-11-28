@@ -519,3 +519,63 @@ body {
     top: calc(max(12px, env(safe-area-inset-top)) + 64px);
   }
 }
+
+/* --- Zoom buttons ------------------------------------------------------------ */
+
+.zoom-buttons {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.zoom-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 3px solid var(--brown);
+  background: var(--cream);
+  color: var(--brown);
+  font: 700 24px/1 'Fredoka', system-ui, sans-serif;
+  box-shadow: 0 3px 0 var(--brown);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.zoom-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--brown);
+}
+
+/* --- Narrow screens: keep the corner hints and the serve hint apart ------------------ */
+
+@media (max-width: 720px) {
+  .hint {
+    gap: 6px;
+  }
+  /* Moving and running are obvious; keep only the two shot keys in one row. */
+  .hint .pill:nth-child(-n + 2) {
+    display: none;
+  }
+  .hint .pill {
+    font-size: 13px;
+    padding: 4px 10px 4px 4px;
+  }
+  .serve-hint {
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 52px);
+    font-size: 13px;
+    padding: 6px 12px;
+  }
+  /* Below the score pill so the two never touch. */
+  .zoom-buttons {
+    top: calc(max(12px, env(safe-area-inset-top)) + 84px);
+  }
+  .zoom-btn {
+    width: 38px;
+    height: 38px;
+    font-size: 21px;
+  }
+}

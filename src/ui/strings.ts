@@ -22,6 +22,8 @@ export const T = {
   play: 'Play',
   practice: 'Practice',
   resume: 'Resume',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
   controls:
     `${kbd(KEYS.move)} move · ${kbd(KEYS.run)} run · ${kbd(KEYS.smash)} smash / clear · ` +
     `${kbd(KEYS.drop)} drop / net shot · hit just before the shuttle reaches you`,

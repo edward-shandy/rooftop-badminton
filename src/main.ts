@@ -14,6 +14,7 @@ import { createSky } from './render/sky';
 import { createStage, loadRooftop, SUN_DIRECTION } from './render/stage';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
+import { Zoom } from './ui/zoom';
 
 const PAL = data.palette;
 
@@ -29,12 +30,15 @@ const { renderer, scene } = createStage(canvas);
 const sky = createSky({ top: PAL.skyTop, mid: PAL.skyMid, horizon: PAL.skyHorizon, sun: PAL.sun, sunDirection: SUN_DIRECTION });
 scene.add(sky);
 
-const view = new BroadcastCamera(innerWidth / innerHeight);
+const zoom = new Zoom();
+const view = new BroadcastCamera(innerWidth / innerHeight, zoom.get());
+zoom.onChange((z) => view.setZoom(z));
 /** ?low: no ambient occlusion or bloom, for slower devices (a proper setting comes in M6). */
 const post = createPost(renderer, scene, view.camera, params.has('low') ? 'low' : 'high');
 const keyboard = new Keyboard();
 const hud = new Hud(hudRoot);
 const menu = new Menu(hudRoot);
+if (!debug) zoom.wire(canvas, hudRoot);
 
 const shuttleView = new ShuttleView();
 scene.add(shuttleView.root);
