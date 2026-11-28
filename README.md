@@ -10,9 +10,9 @@ Needs Node 20+ and, to rebuild the 3D assets, Blender 4.2+ on the `PATH`.
 
 ```bash
 npm install
-npm run dev          # http://localhost:5190, add ?debug for an orbit camera
+npm run dev          # http://localhost:5190; ?debug orbit camera, ?demo computer vs computer, ?low lighter effects
 npm test             # game logic tests (Vitest)
-npm run assets:blockout     # rebuild public/assets/rooftop_blockout.glb with Blender, headless
+npm run assets:rooftop      # rebuild and bake the rooftop into public/assets/rooftop/ (a few minutes; add -- --fast for a quick preview bake)
 npm run assets:characters   # rebuild public/assets/characters/protagonist.glb from assets-src/
 ```
 

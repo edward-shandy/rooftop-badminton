@@ -9,10 +9,11 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "assets:blockout": "blender -b --factory-startup -P blender/build_blockout.py",
-    "assets:characters": "blender -b --factory-startup -P blender/build_characters.py"
+    "assets:characters": "blender -b --factory-startup -P blender/build_characters.py",
+    "assets:rooftop": "blender -b --factory-startup -P blender/build_rooftop.py --"
   },
   "dependencies": {
+    "postprocessing": "6.39.6",
     "three": "^0.187.0"
   },
   "devDependencies": {

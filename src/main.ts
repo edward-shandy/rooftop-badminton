@@ -9,6 +9,7 @@ import { Keyboard } from './input/keyboard';
 import { BroadcastCamera } from './render/camera';
 import { loadCharacterAsset, PlayerView } from './render/playerView';
 import { ShuttleView } from './render/shuttleView';
+import { createPost } from './render/post';
 import { createSky } from './render/sky';
 import { createStage, loadRooftop, SUN_DIRECTION } from './render/stage';
 import { Hud } from './ui/hud';
@@ -28,6 +29,8 @@ const { renderer, scene } = createStage(canvas);
 scene.add(createSky({ top: PAL.skyTop, horizon: PAL.skyHorizon, sun: PAL.sun, sunDirection: SUN_DIRECTION }));
 
 const view = new BroadcastCamera(innerWidth / innerHeight);
+/** ?low: no ambient occlusion or bloom, for slower devices (a proper setting comes in M6). */
+const post = createPost(renderer, scene, view.camera, params.has('low') ? 'low' : 'high');
 const keyboard = new Keyboard();
 const hud = new Hud(hudRoot);
 const menu = new Menu(hudRoot);
@@ -100,12 +103,13 @@ if (debug) {
 
 function resize(): void {
   renderer.setSize(innerWidth, innerHeight, false);
+  post.setSize(innerWidth, innerHeight);
   view.setAspect(innerWidth / innerHeight);
 }
 addEventListener('resize', resize);
 resize();
 
-const [, characters] = await Promise.all([loadRooftop(scene), loadCharacterAsset()]);
+const [, characters] = await Promise.all([loadRooftop(scene, renderer), loadCharacterAsset()]);
 const nearView = new PlayerView('near', characters, 'skaterMaleA');
 const farView = new PlayerView('far', characters, 'skaterFemaleA');
 scene.add(nearView.root, farView.root);
@@ -177,5 +181,5 @@ renderer.setAnimationLoop(() => {
     if (!orbit) view.update(0, 0, dt);
   }
   hud.update(dt);
-  renderer.render(scene, view.camera);
+  post.render(dt);
 });

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import data from '../../shared/court.json';
 
 const PAL = data.palette;
@@ -14,16 +15,19 @@ export interface Stage {
 }
 
 export function createStage(canvas: HTMLCanvasElement): Stage {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: false, // SMAA in the post chain
+    stencil: false,
+    powerPreference: 'high-performance',
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.15;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(PAL.skyHorizon);
-  scene.fog = new THREE.Fog(PAL.fog, 30, 190);
+  scene.fog = new THREE.Fog(PAL.fog, 40, 230);
 
   // Warm sky fill from above, sandy bounce from below: keeps shadows soft and never black.
   scene.add(new THREE.HemisphereLight(PAL.skyHorizon, PAL.concrete, 1.4));
@@ -47,24 +51,93 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   return { renderer, scene, sun };
 }
 
-/** Loads the Blender blockout and sets up shadows and the see-through net. */
-export async function loadRooftop(scene: THREE.Scene): Promise<THREE.Object3D> {
-  const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}assets/rooftop_blockout.glb`);
+const ROOFTOP = `${import.meta.env.BASE_URL}assets/rooftop/`;
+
+/**
+ * Brightness of the baked textures. Blender bakes them a little dark so sunlit concrete
+ * does not clip in an 8-bit PNG; this brings them back up before tone mapping.
+ */
+export const BAKE_GAIN = 1.6;
+
+/**
+ * Loads the rooftop built by blender/build_rooftop.py. Objects with a `lightmap` extra are
+ * merged into one mesh each and drawn unlit with their baked texture (albedo, sun, sky and
+ * bounce light, soft shadows, leaf shadows). The net, bulbs, bunting and city are lit in
+ * real time. A transparent shadow catcher on the floor takes the real-time shadows of the
+ * players and the shuttle, which the bake cannot know about.
+ */
+export async function loadRooftop(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Promise<THREE.Object3D> {
+  const gltf = await new GLTFLoader().loadAsync(`${ROOFTOP}rooftop.glb`);
   const root = gltf.scene;
+  const tl = new THREE.TextureLoader();
+  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  root.updateMatrixWorld(true);
+
+  const baked: { node: THREE.Object3D; file: string }[] = [];
   root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    const isCity = obj.name.startsWith('City');
-    obj.castShadow = !isCity && !obj.name.startsWith('Court') && obj.name !== 'Roof_Floor';
-    obj.receiveShadow = !isCity;
-    if (obj.name === 'Net_Mesh') {
+    const file = obj.userData.lightmap as string | undefined;
+    if (file) baked.push({ node: obj, file });
+  });
+
+  const merged = await Promise.all(
+    baked.map(async ({ node, file }) => {
+      const tex = await tl.loadAsync(`${ROOFTOP}${file}`);
+      tex.flipY = false; // glTF UV convention
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = anisotropy;
+      const geoms: THREE.BufferGeometry[] = [];
+      node.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) {
+          const g = (o as THREE.Mesh).geometry.clone();
+          g.applyMatrix4(o.matrixWorld);
+          for (const name of Object.keys(g.attributes)) {
+            if (name !== 'position' && name !== 'uv') g.deleteAttribute(name);
+          }
+          geoms.push(g);
+        }
+      });
+      const geometry = mergeGeometries(geoms, false);
+      geoms.forEach((g) => g.dispose());
+      const material = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color().setScalar(BAKE_GAIN) });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = node.name;
+      mesh.matrixAutoUpdate = false;
+      return { node, mesh };
+    }),
+  );
+  for (const { node, mesh } of merged) {
+    node.parent?.remove(node);
+    node.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
+    });
+    root.add(mesh);
+  }
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || obj.userData.lightmap) return;
+    obj.castShadow = false;
+    obj.receiveShadow = false;
+    if (obj.name.startsWith('City') || obj.name === 'RoofEdge') obj.matrixAutoUpdate = false;
+    if (obj.name.startsWith('Net_Mesh')) {
       const m = obj.material as THREE.MeshStandardMaterial;
       m.transparent = true;
-      m.opacity = 0.55;
+      m.opacity = 0.5;
       m.depthWrite = false;
-      obj.castShadow = true;
     }
-    if (isCity) obj.matrixAutoUpdate = false;
+    if (obj.name.startsWith('Bunting')) (obj.material as THREE.Material).side = THREE.DoubleSide;
   });
+
+  // Real-time shadows of the moving things land on this see-through layer over the floor.
+  const catcher = new THREE.Mesh(
+    new THREE.PlaneGeometry(data.roof.maxX - data.roof.minX, data.roof.maxZ - data.roof.minZ),
+    new THREE.ShadowMaterial({ color: '#4a2a18', opacity: 0.42, depthWrite: false }),
+  );
+  catcher.rotation.x = -Math.PI / 2;
+  catcher.position.set((data.roof.maxX + data.roof.minX) / 2, 0.012, (data.roof.maxZ + data.roof.minZ) / 2);
+  catcher.receiveShadow = true;
+  catcher.renderOrder = 1;
+  root.add(catcher);
+
   scene.add(root);
   return root;
 }
