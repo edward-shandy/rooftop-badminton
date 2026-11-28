@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "assets:characters": "blender -b --factory-startup -P blender/build_characters.py",
-    "assets:rooftop": "blender -b --factory-startup -P blender/build_rooftop.py --"
+    "assets:rooftop": "blender -b --factory-startup -P blender/build_rooftop.py --",
+    "assets:skins": "blender -b --factory-startup -P blender/build_skins.py"
   },
   "dependencies": {
     "postprocessing": "6.39.6",

@@ -1,77 +1,23 @@
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import data from '../../shared/court.json';
 import type { Side } from '../game/court';
 import type { Swing } from '../game/rally';
 import { CONTACT_DELAY, SWING_TIME } from '../game/shots';
+import { Rig, wrapAngle, type CharacterAsset, type SkinName, type V } from './character';
 
 const PAL = data.palette;
 
-/** Character height on court, metres. Contact heights in shots.ts assume about this. */
-const HEIGHT = 1.5;
 /** How high a smash jump lifts the player, metres. */
 const JUMP_HEIGHT = 0.45;
 /** Ground speed at which the run clip plays at normal speed, m/s. */
 const RUN_CLIP_SPEED = 4.6;
 
-export type Skin = 'skaterMaleA' | 'skaterFemaleA' | 'criminalMaleA' | 'cyborgFemaleA';
-
-export interface CharacterAsset {
-  gltf: GLTF;
-  skins: Record<Skin, THREE.Texture>;
-  /** Uniform scale that makes the model HEIGHT metres tall. */
-  scale: number;
-}
-
-const BASE = `${import.meta.env.BASE_URL}assets/characters/`;
-
-/**
- * Loads Kenney's Animated Characters Protagonists (CC0), converted by
- * blender/build_characters.py: one rigged model with idle/run/jump clips, plus PNG skins.
- */
-export async function loadCharacterAsset(): Promise<CharacterAsset> {
-  const tl = new THREE.TextureLoader();
-  const names: Skin[] = ['skaterMaleA', 'skaterFemaleA', 'criminalMaleA', 'cyborgFemaleA'];
-  const [gltf, ...textures] = await Promise.all([
-    new GLTFLoader().loadAsync(`${BASE}protagonist.glb`),
-    ...names.map((n) => tl.loadAsync(`${BASE}${n}.png`)),
-  ]);
-  const skins = {} as Record<Skin, THREE.Texture>;
-  names.forEach((n, i) => {
-    const t = textures[i];
-    t.flipY = false; // glTF UV convention
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.magFilter = THREE.NearestFilter; // flat colour atlas: keep edges crisp
-    skins[n] = t;
-  });
-  const box = new THREE.Box3().setFromObject(gltf.scene);
-  const scale = HEIGHT / (box.max.y - box.min.y);
-  return { gltf, skins, scale };
-}
-
-const _q = new THREE.Quaternion();
-const _qp = new THREE.Quaternion();
-const _qr = new THREE.Quaternion();
-const _qa = new THREE.Quaternion();
-const _qb = new THREE.Quaternion();
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _m = new THREE.Matrix4();
+const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
-
-/** Rotates `bone` by `rot`, given in the model root's frame, about the bone's own pivot. */
-function rotateInModelFrame(bone: THREE.Object3D, model: THREE.Object3D, rot: THREE.Quaternion): void {
-  bone.parent!.getWorldQuaternion(_qp);
-  model.getWorldQuaternion(_qr);
-  const parentInModel = _qr.invert().multiply(_qp); // model -> parent
-  // local' = parentInModel⁻¹ · rot · parentInModel · local
-  _q.copy(parentInModel).invert().multiply(rot).multiply(parentInModel);
-  bone.quaternion.premultiply(_q);
-}
-
-type V = [number, number, number];
 
 /**
  * A racket-arm pose as directions in the model frame (the character faces +z, its right side
@@ -90,6 +36,10 @@ const POWER_HIT: ArmPose = { upper: [-0.35, 0.93, 0.1], fore: [-0.15, 0.85, 0.5]
 const POWER_FOLLOW: ArmPose = { upper: [0.15, -0.35, 0.92], fore: [0.55, -0.65, 0.5], twist: 0.4 };
 const SOFT_BACK: ArmPose = { upper: [-0.85, -0.35, 0.35], fore: [-0.7, 0.35, -0.6], twist: -0.2 };
 const SOFT_HIT: ArmPose = { upper: [-0.5, -0.2, 0.85], fore: [-0.25, 0.25, 0.95], twist: 0.1 };
+/** Celebrating: racket thrust up. */
+const RAISED: ArmPose = { upper: [-0.3, 0.95, 0.05], fore: [-0.1, 1, 0.15], twist: 0 };
+/** Dejected: racket hanging by the leg. */
+const HANGING: ArmPose = { upper: [-0.2, -1, 0.08], fore: [-0.1, -1, 0.25], twist: 0 };
 
 /** Racket-arm pose for a moment of the swing (null = ready position). */
 export function armPose(swing: Swing | null): ArmPose {
@@ -114,39 +64,26 @@ function mix(a: ArmPose, b: ArmPose, k: number): ArmPose {
   return { upper: v(a.upper, b.upper), fore: v(a.fore, b.fore), twist: lerp(a.twist, b.twist, e) };
 }
 
-/**
- * Turns `bone` so the direction to `child` points along `dir` (model frame), rotating about
- * the bone's pivot by the shortest arc.
- */
-function aimBone(bone: THREE.Object3D, child: THREE.Object3D, model: THREE.Object3D, dir: V): void {
-  model.getWorldQuaternion(_qr).invert();
-  const from = child.getWorldPosition(_v1).sub(bone.getWorldPosition(_v2)).applyQuaternion(_qr).normalize();
-  const to = _v3.set(dir[0], dir[1], dir[2]).normalize();
-  rotateInModelFrame(bone, model, _qa.setFromUnitVectors(from, to));
-  bone.updateMatrixWorld(true);
-}
-
-function wrapAngle(a: number): number {
-  return Math.atan2(Math.sin(a), Math.cos(a));
-}
+/** `point`: a quick fist pump. `win`: arms up and hopping. `lose`: head and shoulders down. */
+export type Celebration = 'point' | 'win' | 'lose';
 
 /**
- * A rigged character with a racket. Locomotion blends the idle and run clips by ground
+ * A rigged player with a cap and a racket. Locomotion blends the idle and run clips by ground
  * speed and turns the body towards where it runs (backpedalling keeps it facing the net).
  * The racket swing is animated on the right arm on top of the clips, timed by the rally's
- * swing timer; a smash adds a jump.
+ * swing timer; a smash adds a jump. Celebrations pose the arms, spine and head on top.
  */
 export class PlayerView {
   readonly root = new THREE.Group();
-  private readonly model: THREE.Object3D;
-  private readonly mixer: THREE.AnimationMixer;
-  private readonly idle: THREE.AnimationAction;
-  private readonly run: THREE.AnimationAction;
-  private readonly jump: THREE.AnimationAction;
+  private readonly rig: Rig;
   private readonly arm: THREE.Bone;
   private readonly foreArm: THREE.Bone;
   private readonly hand: THREE.Bone;
+  private readonly leftArm: THREE.Bone;
+  private readonly leftForeArm: THREE.Bone;
+  private readonly leftHand: THREE.Bone;
   private readonly spine: THREE.Bone;
+  private readonly neck: THREE.Bone;
   private readonly racket = new THREE.Group();
   /** Direction the player faces when standing: towards the net. */
   private readonly baseYaw: number;
@@ -154,53 +91,20 @@ export class PlayerView {
   private readonly lastPos = new THREE.Vector2(NaN, NaN);
   private speed = 0;
   private wasJumping = false;
+  private celebration: Celebration | null = null;
+  private celebrationT = 0;
 
-  constructor(side: Side, asset: CharacterAsset, skin: Skin) {
-    this.model = cloneSkinned(asset.gltf.scene);
-    this.model.scale.setScalar(asset.scale);
-    this.model.traverse((o) => {
-      if ((o as THREE.SkinnedMesh).isSkinnedMesh) {
-        const mesh = o as THREE.SkinnedMesh;
-        const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-        mat.map = asset.skins[skin];
-        mat.roughness = 0.85;
-        mat.metalness = 0;
-        mat.transparent = false;
-        mat.opacity = 1;
-        mat.alphaTest = 0;
-        mat.side = THREE.FrontSide;
-        mesh.material = mat;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        mesh.frustumCulled = false; // skinned bounds do not follow the animation
-      }
-    });
-    this.root.add(this.model);
-
-    const bone = (name: string) => {
-      const b = this.model.getObjectByName(name);
-      if (!b) throw new Error(`missing bone ${name}`);
-      return b as THREE.Bone;
-    };
-    this.arm = bone('RightArm');
-    this.foreArm = bone('RightForeArm');
-    this.hand = bone('RightHand');
-    this.spine = bone('Spine');
-
-    this.mixer = new THREE.AnimationMixer(this.model);
-    const clip = (name: string) => {
-      const c = asset.gltf.animations.find((a) => a.name === name);
-      if (!c) throw new Error(`missing clip ${name}`);
-      return this.mixer.clipAction(c);
-    };
-    this.idle = clip('idle');
-    this.run = clip('run');
-    this.jump = clip('jump');
-    this.jump.setLoop(THREE.LoopOnce, 1);
-    this.jump.clampWhenFinished = true;
-    for (const a of [this.idle, this.run]) a.play();
-    this.run.setEffectiveWeight(0);
-
+  constructor(side: Side, asset: CharacterAsset, skin: SkinName, cap: string | null) {
+    this.rig = new Rig(asset, skin, cap);
+    this.root.add(this.rig.model);
+    this.arm = this.rig.bone('RightArm');
+    this.foreArm = this.rig.bone('RightForeArm');
+    this.hand = this.rig.bone('RightHand');
+    this.leftArm = this.rig.bone('LeftArm');
+    this.leftForeArm = this.rig.bone('LeftForeArm');
+    this.leftHand = this.rig.bone('LeftHand');
+    this.spine = this.rig.bone('Spine');
+    this.neck = this.rig.bone('Neck');
     this.buildRacket();
 
     // The model faces +z; the near player faces the net at -z.
@@ -234,7 +138,14 @@ export class PlayerView {
     scene.add(this.racket);
   }
 
+  /** Starts a celebration, or stops it with null. */
+  celebrate(kind: Celebration | null): void {
+    this.celebration = kind;
+    this.celebrationT = 0;
+  }
+
   update(x: number, z: number, swing: Swing | null, dt: number): void {
+    const rig = this.rig;
     // Ground speed from the position change, smoothed.
     let mx = 0;
     let mz = 0;
@@ -249,9 +160,9 @@ export class PlayerView {
 
     // Locomotion: idle <-> run by speed.
     const runW = THREE.MathUtils.clamp((this.speed - 0.4) / 1.8, 0, 1);
-    this.run.setEffectiveWeight(runW);
-    this.idle.setEffectiveWeight(1 - runW);
-    this.run.timeScale = THREE.MathUtils.clamp(this.speed / RUN_CLIP_SPEED, 0.6, 1.5);
+    rig.run.setEffectiveWeight(runW);
+    rig.idle.setEffectiveWeight(1 - runW);
+    rig.run.timeScale = THREE.MathUtils.clamp(this.speed / RUN_CLIP_SPEED, 0.6, 1.5);
 
     // Turn towards the run, but keep facing the net when standing, swinging or backpedalling.
     let target = this.baseYaw;
@@ -265,34 +176,49 @@ export class PlayerView {
     // Smash jump plays the jump clip over the swing.
     const jumping = !!swing?.jump;
     if (jumping && !this.wasJumping) {
-      this.jump.reset();
-      this.jump.timeScale = this.jump.getClip().duration / SWING_TIME;
-      this.jump.setEffectiveWeight(1).fadeIn(0.05).play();
+      rig.jump.reset();
+      rig.jump.timeScale = rig.jump.getClip().duration / SWING_TIME;
+      rig.jump.setEffectiveWeight(1).fadeIn(0.05).play();
     } else if (!jumping && this.wasJumping) {
-      this.jump.fadeOut(0.15);
+      rig.jump.fadeOut(0.15);
     }
     this.wasJumping = jumping;
-    this.model.position.y = jumping ? (JUMP_HEIGHT / this.model.scale.y) * Math.sin(Math.PI * Math.min(1, swing!.t / SWING_TIME)) : 0;
+    let lift = jumping ? JUMP_HEIGHT * Math.sin(Math.PI * Math.min(1, swing!.t / SWING_TIME)) : 0;
 
-    this.mixer.update(dt);
+    this.celebrationT += dt;
+    if (this.celebration === 'point' && this.celebrationT > 1.1) this.celebration = null;
+    if (this.celebration === 'win') lift = 0.28 * Math.abs(Math.sin(this.celebrationT * 5.5));
+    rig.model.position.y = lift / rig.model.scale.y;
+
+    rig.mixer.update(dt);
     this.root.updateMatrixWorld(true);
-    this.poseArm(swing);
+    this.pose(swing);
     this.placeRacket();
   }
 
-  /**
-   * Racket arm on top of the clip. In the model frame the character faces +z and its right
-   * side is -x. `raise` turns the arm about +z (0 = hanging, -π/2 = out to the side, -π =
-   * overhead); `chop` then tips it about +x (forward is positive).
-   */
-  private poseArm(swing: Swing | null): void {
-    const p = armPose(swing);
-    if (p.twist) {
-      rotateInModelFrame(this.spine, this.model, _qb.setFromAxisAngle(Y, p.twist));
-      this.spine.updateMatrixWorld(true);
+  private pose(swing: Swing | null): void {
+    const rig = this.rig;
+    let p = armPose(swing);
+    const c = this.celebration;
+    const t = this.celebrationT;
+    if (c === 'point') {
+      // Up fast, hold, and back down.
+      const k = t < 0.15 ? t / 0.15 : t < 0.8 ? 1 : Math.max(0, 1 - (t - 0.8) / 0.3);
+      p = mix(p, RAISED, k);
+    } else if (c === 'win') {
+      p = RAISED;
+      const wave = 0.25 * Math.sin(t * 9);
+      rig.aim(this.leftArm, this.leftForeArm, [0.35, 0.93, 0.05]);
+      rig.aim(this.leftForeArm, this.leftHand, [0.2 + wave, 1, 0.1]);
+    } else if (c === 'lose') {
+      p = HANGING;
+      const k = Math.min(1, t / 0.6);
+      rig.turn(this.spine, X, 0.32 * k);
+      rig.turn(this.neck, X, 0.4 * k);
     }
-    aimBone(this.arm, this.foreArm, this.model, p.upper);
-    aimBone(this.foreArm, this.hand, this.model, p.fore);
+    rig.turn(this.spine, Y, p.twist);
+    rig.aim(this.arm, this.foreArm, p.upper);
+    rig.aim(this.foreArm, this.hand, p.fore);
   }
 
   /** Puts the racket in the hand, pointing along the forearm, strings facing forward. */

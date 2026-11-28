@@ -13,4 +13,5 @@ Read `docs/PLAN.md` before starting work: it holds the stack, gameplay design, m
 - `npm test` / `npm run typecheck` / `npm run build`
 - `npm run assets:rooftop` — builds the rooftop and city in Blender and bakes the lighting (Cycles, a few minutes; `-- --fast` for a quick low-quality bake). Sizes and colours live in `shared/court.json`; edit them there, never in only one side. The Blender sun must match `SUN_DIRECTION` in `src/render/stage.ts`.
 - `npm run assets:characters` — converts the Kenney character pack in `assets-src/` into `public/assets/characters/protagonist.glb` (retargets the clips onto the model's skeleton). Skins are separate PNGs swapped per player.
+- `npm run assets:skins` — repaints the outfits listed in `shared/characters.json` (shirt, trousers, shoes, skin, hair) into `public/assets/characters/skins/`. Caps are built in code (`src/render/character.ts`).
 - Blender skills in `.claude/skills/` assume Blender MCP; here Blender runs headless from scripts in `blender/`, so use the skills for guidance and apply them through those scripts.

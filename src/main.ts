@@ -1,5 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
+import cast from '../shared/characters.json';
 import data from '../shared/court.json';
 import { Ai } from './game/ai';
 import { Game, type GameConfig } from './game/game';
@@ -7,7 +8,10 @@ import type { PlayerInput } from './game/rally';
 import { SIM_DT } from './game/shuttle';
 import { Keyboard } from './input/keyboard';
 import { BroadcastCamera } from './render/camera';
-import { loadCharacterAsset, PlayerView } from './render/playerView';
+import { loadCharacterAsset, type SkinName } from './render/character';
+import { Crowd } from './render/crowd';
+import { PlayerView } from './render/playerView';
+import { Scoreboard } from './render/scoreboard';
 import { ShuttleView } from './render/shuttleView';
 import { createPost } from './render/post';
 import { createSky } from './render/sky';
@@ -47,6 +51,8 @@ let game: Game | null = null;
 let lastConfig: GameConfig | null = null;
 let paused = false;
 let demoAi: Ai | null = null;
+let nearView: PlayerView;
+let farView: PlayerView;
 
 function startGame(config: GameConfig): void {
   lastConfig = config;
@@ -56,6 +62,8 @@ function startGame(config: GameConfig): void {
   hud.setMode(config.mode, config.level);
   shuttleView.resetTrail();
   keyboard.takePresses();
+  nearView?.celebrate(null);
+  farView?.celebrate(null);
 }
 
 // Exposed for debugging in the console and for automated checks.
@@ -69,6 +77,9 @@ Object.assign(window, {
     renderer,
     hud,
     menu,
+    get views() {
+      return { nearView, farView, crowd, scoreboard };
+    },
   },
 });
 
@@ -118,9 +129,12 @@ addEventListener('resize', resize);
 resize();
 
 const [, characters] = await Promise.all([loadRooftop(scene, renderer), loadCharacterAsset()]);
-const nearView = new PlayerView('near', characters, 'skaterMaleA');
-const farView = new PlayerView('far', characters, 'skaterFemaleA');
+nearView = new PlayerView('near', characters, cast.player.skin as SkinName, cast.player.cap);
+farView = new PlayerView('far', characters, cast.cpu.skin as SkinName, cast.cpu.cap);
 scene.add(nearView.root, farView.root);
+const crowd = new Crowd(characters);
+const scoreboard = new Scoreboard();
+scene.add(crowd.root, scoreboard.root);
 nearView.attach(scene);
 farView.attach(scene);
 // Stand them in their halves for the menu backdrop.
@@ -143,10 +157,18 @@ function handleEvents(g: Game): void {
     else if (e.type === 'serveReady') shuttleView.resetTrail();
     else if (e.type === 'point') {
       const last = g.match?.history.at(-1);
-      const score = e.result?.gameWinner && last ? `${last.near}–${last.far}` : '';
-      hud.point(e.winner, e.reason, g.config.mode, e.result?.gameWinner ?? null, score);
+      const gameWon = e.result?.gameWinner ?? null;
+      const score = gameWon && last ? `${last.near}–${last.far}` : '';
+      hud.point(e.winner, e.reason, g.config.mode, gameWon, score);
+      (e.winner === 'near' ? nearView : farView).celebrate('point');
+      // The crowd is on the player's side: louder for their points and for games.
+      crowd.cheer(gameWon ? 1 : e.winner === 'near' ? 0.9 : 0.45, gameWon ? 2.6 : 1.4);
     } else if (e.type === 'matchOver') {
-      if (demo) startGame(lastConfig!);
+      const won = e.winner === 'near';
+      nearView.celebrate(won ? 'win' : 'lose');
+      farView.celebrate(won ? 'lose' : 'win');
+      crowd.cheer(won ? 1 : 0.6, 5);
+      if (demo) setTimeout(() => startGame(lastConfig!), 3000);
       else hud.showResult(g.match!);
     }
   }
@@ -178,8 +200,13 @@ renderer.setAnimationLoop(() => {
     nearView.update(near.x, near.z, r.swings.near, vdt);
     farView.update(far.x, far.z, r.swings.far, vdt);
     shuttleView.update(r.pos, r.vel, r.flight?.landing ?? null, r.phase === 'play', view.camera, paused ? 0 : dt);
-    if (g.match) hud.setScore(g.match, r.phase === 'serve');
-    else hud.setRally(r.hits, r.best);
+    if (g.match) {
+      hud.setScore(g.match, r.phase === 'serve');
+      scoreboard.set(g.match.score.near, g.match.score.far);
+    } else {
+      hud.setRally(r.hits, r.best);
+      scoreboard.set(r.hits, r.best);
+    }
     hud.showServeHint(!paused && !demo && r.phase === 'serve' && r.server === 'near' && g.state === 'playing');
     if (orbit) orbit.update();
     else view.update(near.x, near.z, dt);
@@ -188,6 +215,8 @@ renderer.setAnimationLoop(() => {
     farView.update(0, -5.1, null, dt);
     if (!orbit) view.update(0, 0, dt);
   }
+  crowd.update(paused ? 0 : dt);
+  scoreboard.update(dt);
   hud.update(dt);
   (sky.material as THREE.ShaderMaterial).uniforms.uTime.value += dt;
   post.render(dt);
