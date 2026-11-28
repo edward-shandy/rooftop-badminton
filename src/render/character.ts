@@ -50,6 +50,7 @@ const _q = new THREE.Quaternion();
 const _qp = new THREE.Quaternion();
 const _qr = new THREE.Quaternion();
 const _qa = new THREE.Quaternion();
+const _qk = new THREE.Quaternion();
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
@@ -66,6 +67,8 @@ export class Rig {
   readonly run: THREE.AnimationAction;
   readonly jump: THREE.AnimationAction;
   private readonly bones = new Map<string, THREE.Bone>();
+  /** Clip pose of every bone posed by hand this frame, kept so it can be undone. */
+  private readonly saved = new Map<THREE.Object3D, THREE.Quaternion>();
 
   constructor(asset: CharacterAsset, skin: SkinName, cap: string | null) {
     this.model = cloneSkinned(asset.gltf.scene);
@@ -112,8 +115,21 @@ export class Rig {
     return b;
   }
 
+  /**
+   * Advances the clips. Hand posing from the last frame is undone first: the mixer does not
+   * rewrite every bone on every frame (around the loop point it can skip some), and posing on
+   * top of a bone it left alone would stack a second time and make the body jerk.
+   */
+  updateClips(dt: number): void {
+    for (const [bone, q] of this.saved) bone.quaternion.copy(q);
+    this.saved.clear();
+    this.mixer.update(dt);
+    this.model.updateMatrixWorld(true);
+  }
+
   /** Rotates a bone by `rot`, given in the model frame, about the bone's own pivot. */
   rotate(bone: THREE.Object3D, rot: THREE.Quaternion): void {
+    if (!this.saved.has(bone)) this.saved.set(bone, bone.quaternion.clone());
     bone.parent!.getWorldQuaternion(_qp);
     this.model.getWorldQuaternion(_qr);
     const parentInModel = _qr.invert().multiply(_qp); // model -> parent
@@ -129,6 +145,21 @@ export class Rig {
     const from = child.getWorldPosition(_v1).sub(bone.getWorldPosition(_v2)).applyQuaternion(_qr).normalize();
     const to = _v3.set(dir[0], dir[1], dir[2]).normalize();
     this.rotate(bone, _qa.setFromUnitVectors(from, to));
+  }
+
+  /**
+   * Like `aim`, but only part of the way: `k` = 0 leaves the bone where the clip (or earlier
+   * posing) put it, 1 points it fully along `dir`. Use it to fade a pose in and out without
+   * jumps.
+   */
+  aimToward(bone: THREE.Object3D, child: THREE.Object3D, dir: V, k: number): void {
+    if (k <= 0) return;
+    this.model.getWorldQuaternion(_qr).invert();
+    const from = child.getWorldPosition(_v1).sub(bone.getWorldPosition(_v2)).applyQuaternion(_qr).normalize();
+    const to = _v3.set(dir[0], dir[1], dir[2]).normalize();
+    _qa.setFromUnitVectors(from, to);
+    // (_qk, not _q: rotate() uses _q itself.)
+    this.rotate(bone, _qk.identity().slerp(_qa, Math.min(1, k)));
   }
 
   /** Rotates a bone about an axis of the model frame, by an angle in radians. */

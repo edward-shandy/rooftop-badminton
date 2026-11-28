@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import characters from '../../shared/characters.json';
 import data from '../../shared/court.json';
-import { Rig, type CharacterAsset, type SkinName, type V } from './character';
+import { Rig, type CharacterAsset, type SkinName } from './character';
 
 const ROOF = data.roof;
 const X = new THREE.Vector3(1, 0, 0);
@@ -102,46 +102,45 @@ class Spectator {
     const bn = this.bones;
     this.cheerT += dt;
     const cheering = this.cheerT >= 0 && this.cheerT < this.cheerLen;
-    const fade = cheering ? Math.min(1, this.cheerT / 0.15, (this.cheerLen - this.cheerT) / 0.3) : 0;
+    // Cheer strength 0..1, eased in and out so no pose ever jumps.
+    let fade = 0;
+    if (cheering) {
+      const f = Math.min(1, this.cheerT / 0.3, (this.cheerLen - this.cheerT) / 0.45);
+      fade = f * f * (3 - 2 * f);
+    }
     const k = fade * this.cheerPower;
 
-    let y = this.seat.seat !== null ? -this.hipDrop : 0;
-    if (cheering && this.seat.seat === null) y += 0.18 * k * Math.abs(Math.sin((this.cheerT + this.phase) * 7));
-    if (cheering && this.seat.seat !== null) y += 0.04 * k * Math.abs(Math.sin((this.cheerT + this.phase) * 8));
+    const seated = this.seat.seat !== null;
+    let y = seated ? -this.hipDrop : 0;
+    const bounce = Math.abs(Math.sin((this.cheerT + this.phase) * (seated ? 8 : 7)));
+    y += k * bounce * (seated ? 0.04 : 0.18);
     rig.model.position.y = y;
 
-    rig.mixer.update(dt);
-    rig.model.updateMatrixWorld(true);
+    rig.updateClips(dt);
 
-    if (this.seat.seat !== null) {
-      // Thighs forward, shins down; hands resting on the knees.
+    if (seated) {
+      // Thighs forward, shins down; leaning in a little with the hands on the knees. The
+      // lean straightens smoothly as the cheer grows.
       rig.aim(bn.lUp, bn.lLeg, [0.08, -0.08, 1]);
       rig.aim(bn.rUp, bn.rLeg, [-0.08, -0.08, 1]);
       rig.aim(bn.lLeg, bn.lFoot, [0.02, -1, 0.12]);
       rig.aim(bn.rLeg, bn.rFoot, [-0.02, -1, 0.12]);
-      if (k < 0.5) {
-        rig.turn(bn.spine, X, 0.12);
-        rig.aim(bn.lArm, bn.lFore, [0.2, -0.75, 0.6]);
-        rig.aim(bn.lFore, bn.lHand, [0.05, -0.35, 1]);
-        rig.aim(bn.rArm, bn.rFore, [-0.2, -0.75, 0.6]);
-        rig.aim(bn.rFore, bn.rHand, [-0.05, -0.35, 1]);
-      }
+      rig.turn(bn.spine, X, 0.12 * (1 - k));
+      rig.aim(bn.lArm, bn.lFore, [0.2, -0.75, 0.6]);
+      rig.aim(bn.lFore, bn.lHand, [0.05, -0.35, 1]);
+      rig.aim(bn.rArm, bn.rFore, [-0.2, -0.75, 0.6]);
+      rig.aim(bn.rFore, bn.rHand, [-0.05, -0.35, 1]);
     }
     if (k > 0) {
-      // Both arms up, forearms waving.
+      // From wherever the arms are, up and waving, in proportion to the cheer.
       const wave = Math.sin((this.cheerT + this.phase) * 10) * 0.35;
-      const up: V = [0.38, 0.9, 0.12];
-      rig.aim(bn.lArm, bn.lFore, mixV([0.25, -0.9, 0.3], up, k));
-      rig.aim(bn.lFore, bn.lHand, mixV([0.1, -0.9, 0.4], [0.15 + wave, 1, 0.1], k));
-      rig.aim(bn.rArm, bn.rFore, mixV([-0.25, -0.9, 0.3], [-up[0], up[1], up[2]], k));
-      rig.aim(bn.rFore, bn.rHand, mixV([-0.1, -0.9, 0.4], [-0.15 - wave, 1, 0.1], k));
+      rig.aimToward(bn.lArm, bn.lFore, [0.38, 0.9, 0.12], k);
+      rig.aimToward(bn.lFore, bn.lHand, [0.15 + wave, 1, 0.1], k);
+      rig.aimToward(bn.rArm, bn.rFore, [-0.38, 0.9, 0.12], k);
+      rig.aimToward(bn.rFore, bn.rHand, [-0.15 - wave, 1, 0.1], k);
     }
     void time;
   }
-}
-
-function mixV(a: V, b: V, k: number): V {
-  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 }
 
 /** All the spectators. */

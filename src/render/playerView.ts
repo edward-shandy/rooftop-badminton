@@ -190,8 +190,8 @@ export class PlayerView {
     if (this.celebration === 'win') lift = 0.28 * Math.abs(Math.sin(this.celebrationT * 5.5));
     rig.model.position.y = lift / rig.model.scale.y;
 
-    rig.mixer.update(dt);
     this.root.updateMatrixWorld(true);
+    rig.updateClips(dt);
     this.pose(swing);
     this.placeRacket();
   }
