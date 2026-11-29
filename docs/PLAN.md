@@ -215,6 +215,24 @@ Centang kalau sudah selesai.
 
 ---
 
+## 11b. Usulan upgrade pasca-M6 (belum dikerjakan, tunggu persetujuan)
+
+Hasil audit 2026-11-29. Yang kecil sudah langsung diperbaiki (lihat log). Ini sisanya, urut dari dampak terbesar.
+
+**U1 – Unduhan lebih ringan (sedang, ±½ hari).** Saat ini ±5,8 MB: `rooftop.glb` 3,8 MB (103 ribu vertex tanpa kompresi), 3 tekstur bake JPEG 1,6 MB, three.js 165 KB gzip. Rencana: kompres geometri dengan meshopt (`gltf-transform` di langkah build, `MeshoptDecoder` di loader) → target glb < 1 MB; tekstur bake ke WebP (atau KTX2) → ±40% lebih kecil; font Fredoka di-host sendiri. Target total < 3 MB. Ukur: waktu loading di 4G lambat (throttle) sebelum/sesudah.
+
+**U2 – Resolusi adaptif (kecil–sedang, ±2 jam).** Pixel ratio turun otomatis (1,5 → 1,25 → 1) kalau rata-rata frame > 20 ms selama 3 detik, naik lagi kalau lega. Menjaga 60 fps di HP yang lemah tanpa pemain harus ganti setting.
+
+**U3 – Pengalaman HP (sedang, ±½ hari).** Tombol fullscreen di menu hamburger (Fullscreen API + kunci orientasi landscape di Android), manifest PWA + ikon supaya bisa "Add to Home Screen", getar halus saat memukul (Android). Uji di HP asli (iPhone + Android) — perlu bantuan user.
+
+**U4 – Onboarding (sedang, ±1 hari).** Tutorial singkat di rally pertama: "tekan saat kok mendekat", contoh PERFECT, servis tinggi vs pendek. Bisa dilewati, muncul sekali.
+
+**U5 – Penonton lebih hemat (kecil, hanya kalau U2/uji HP menunjukkan perlu).** 13 penonton = 13 mesh skinned + bayangan. Di laptop bukan bottleneck; di HP bisa: animasi penonton jauh di-update setengah frame rate, bayangan penonton dimatikan di Low.
+
+**U6 – Fitur besar (besar, masing-masing beberapa hari, perlu keputusan desain dulu).** (a) Ganda 2v2 lawan AI (dua AI rekan/lawan, aturan servis ganda, kamera lebih lebar). (b) Progres: unlock outfit/topi dari kemenangan, tantangan harian. (c) Multiplayer online (perlu server realtime, mis. Cloudflare Durable Objects; paling besar dan berisiko karena simulasi harus sinkron).
+
+**Aksesibilitas kecil (kecil).** Outline fokus untuk navigasi keyboard, `prefers-reduced-motion` mematikan guncangan kamera dan slow-mo.
+
 ## 12. Log keputusan
 
 | Tanggal | Keputusan |
