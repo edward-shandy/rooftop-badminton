@@ -1,14 +1,20 @@
 import './style.css';
 import * as THREE from 'three';
 import data from '../shared/court.json';
+import { Ambience } from './audio/ambience';
+import { audio } from './audio/audio';
+import { Music } from './audio/music';
+import { isIn, type Side } from './game/court';
 import { Ai } from './game/ai';
 import { Game, type GameConfig } from './game/game';
 import type { PlayerInput } from './game/rally';
 import { SIM_DT } from './game/shuttle';
+import { racketColumn } from './game/shots';
 import { Keyboard } from './input/keyboard';
 import { BroadcastCamera } from './render/camera';
 import { loadCharacterAsset, STYLE_NAMES, STYLES, type CharacterAsset, type SkinName, type StyleName } from './render/character';
 import { Crowd } from './render/crowd';
+import { Particles } from './render/particles';
 import { PlayerView } from './render/playerView';
 import { Scoreboard } from './render/scoreboard';
 import { ShuttleView } from './render/shuttleView';
@@ -45,6 +51,34 @@ if (!debug) zoom.wire(canvas, hudRoot);
 
 const shuttleView = new ShuttleView();
 scene.add(shuttleView.root);
+const particles = new Particles();
+scene.add(particles.mesh);
+
+// Sound: everything is synthesized (src/audio). It starts on the first click or key press.
+const ambience = new Ambience(audio);
+const music = new Music(audio);
+audio.setEnabled('sound', menu.audioOn('sound'));
+audio.setEnabled('music', menu.audioOn('music'));
+const soundBtn = hudRoot.querySelector<HTMLButtonElement>('.sound-btn');
+const SPEAKER_ON =
+  '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const SPEAKER_OFF =
+  '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+function setSound(on: boolean): void {
+  audio.setEnabled('sound', on);
+  menu.setAudio('sound', on);
+  if (soundBtn) soundBtn.innerHTML = on ? SPEAKER_ON : SPEAKER_OFF;
+}
+setSound(menu.audioOn('sound'));
+soundBtn?.addEventListener('click', () => {
+  setSound(!audio.isEnabled('sound'));
+  soundBtn.blur();
+});
+menu.onAudio = (kind, on) => (kind === 'sound' ? setSound(on) : audio.setEnabled('music', on));
+// A soft click for every button.
+hudRoot.addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('button')) audio.click();
+});
 
 let game: Game | null = null;
 let lastConfig: GameConfig | null = null;
@@ -76,6 +110,7 @@ Object.assign(window, {
     renderer,
     hud,
     menu,
+    audio,
     get views() {
       return { nearView, farView, crowd, scoreboard };
     },
@@ -98,6 +133,7 @@ hud.onMenu = () => {
 
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  if (e.code === 'KeyM') setSound(!audio.isEnabled('sound'));
   if (e.code === 'Escape') {
     if (menu.visible && paused) menu.onResume();
     else if (game && game.state !== 'over') {
@@ -162,11 +198,34 @@ function nearInput(g: Game, dt: number): PlayerInput {
   return { move: keyboard.move(), presses };
 }
 
+/** Left/right placement of a sound from its court x. */
+const panOf = (x: number) => Math.max(-0.8, Math.min(0.8, x / 5));
+
+/** Seconds the simulation stays frozen for a hit-stop. */
+let freeze = 0;
+
 function handleEvents(g: Game): void {
   for (const e of g.drain()) {
-    if (e.type === 'hit') hud.hit(e.side, e.shot, e.quality);
-    else if (e.type === 'whiff' && e.side === 'near') hud.whiff();
-    else if (e.type === 'serveReady') shuttleView.resetTrail();
+    if (e.type === 'hit') {
+      hud.hit(e.side, e.shot, e.quality);
+      audio.hit(e.shot, e.quality, panOf(e.at.x), e.side === 'far');
+      const hard = e.shot === 'smash' ? 1 : e.shot === 'clear' || e.shot === 'serveHigh' ? 0.55 : 0.2;
+      particles.feathers(e.at, Math.min(1, hard + (e.quality === 'perfect' ? 0.3 : 0)));
+      // Hit-stop and a jolt: the game holds its breath on a smash.
+      if (e.shot === 'smash') {
+        freeze = Math.max(freeze, e.quality === 'perfect' ? 0.09 : 0.05);
+        view.shake(e.quality === 'perfect' ? 0.12 : 0.07);
+      } else if (e.quality === 'perfect' && e.shot === 'clear' && e.side === 'near') {
+        freeze = Math.max(freeze, 0.04);
+      }
+    } else if (e.type === 'whiff') {
+      if (e.side === 'near') hud.whiff();
+      audio.whiff(panOf(g.rally.players[e.side].x));
+    } else if (e.type === 'net') audio.net(panOf(e.at.x));
+    else if (e.type === 'land') {
+      audio.land(panOf(e.at.x), e.side === 'far');
+      particles.dust(e.at);
+    } else if (e.type === 'serveReady') shuttleView.resetTrail();
     else if (e.type === 'point') {
       const last = g.match?.history.at(-1);
       const gameWon = e.result?.gameWinner ?? null;
@@ -174,17 +233,72 @@ function handleEvents(g: Game): void {
       hud.point(e.winner, e.reason, g.config.mode, gameWon, score);
       (e.winner === 'near' ? nearView : farView).celebrate('point');
       // The crowd is on the player's side: louder for their points and for games.
-      crowd.cheer(gameWon ? 1 : e.winner === 'near' ? 0.9 : 0.45, gameWon ? 2.6 : 1.4);
+      const power = gameWon ? 1 : e.winner === 'near' ? 0.9 : 0.45;
+      const seconds = gameWon ? 2.6 : 1.4;
+      crowd.cheer(power, seconds);
+      if (e.reason === 'out' || e.reason === 'net') audio.crowd('ooh', 0.9);
+      if (e.winner === 'near' || gameWon) audio.crowd('cheer', power, seconds);
+      if (!e.result?.matchWinner) {
+        if (gameWon) audio.fanfare('game');
+        else audio.pointChime(e.winner === 'near');
+      }
     } else if (e.type === 'matchOver') {
       const won = e.winner === 'near';
       nearView.celebrate(won ? 'win' : 'lose');
       farView.celebrate(won ? 'lose' : 'win');
       crowd.cheer(won ? 1 : 0.6, 5);
+      audio.fanfare(won ? 'win' : 'lose');
+      audio.crowd('cheer', won ? 1 : 0.5, 4);
+      if (won) particles.confetti();
       if (demo) setTimeout(() => startGame(lastConfig!), 3000);
       else hud.showResult(g.match!);
     }
   }
 }
+
+/**
+ * Slow motion for a decisive moment: at game or match point, the last half second of a
+ * shuttle that will end the rally (going out, or landing where the receiver cannot reach).
+ */
+let flightId = -1;
+let flightClock = 0;
+function slowMo(g: Game): boolean {
+  const r = g.rally;
+  if (!g.match || g.match.gamePoint === null || r.phase !== 'play' || !r.flight || r.flight.hitNet) return false;
+  const remaining = r.flight.time - flightClock;
+  if (remaining <= 0 || remaining > 0.55) return false;
+  const { x, z } = r.flight.landing;
+  if (!isIn(x, z)) return true;
+  const receiver: Side = z > 0 ? 'near' : 'far';
+  const p = r.players[receiver];
+  const col = racketColumn(p.x, p.z, receiver);
+  return Math.hypot(col.x - x, col.z - z) > 1.6;
+}
+
+/** Shoe squeaks on sharp stops and turns. */
+const feet = {
+  near: { x: 0, z: 0, vx: 0, vz: 0, cool: 0 },
+  far: { x: 0, z: 0, vx: 0, vz: 0, cool: 0 },
+};
+function squeaks(g: Game, dt: number): void {
+  if (dt <= 0) return;
+  for (const side of ['near', 'far'] as const) {
+    const p = g.rally.players[side];
+    const f = feet[side];
+    const vx = (p.x - f.x) / dt;
+    const vz = (p.z - f.z) / dt;
+    const accel = Math.hypot(vx - f.vx, vz - f.vz) / dt;
+    const fast = Math.max(Math.hypot(vx, vz), Math.hypot(f.vx, f.vz));
+    f.cool -= dt;
+    if (accel > 28 && fast > 2.2 && f.cool <= 0) {
+      audio.squeak(panOf(p.x), side === 'far');
+      f.cool = 0.35;
+    }
+    Object.assign(f, { x: p.x, z: p.z, vx, vz });
+  }
+}
+
+let lastBoard = '';
 
 const clock = new THREE.Clock();
 let acc = 0;
@@ -192,33 +306,45 @@ let acc = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
   const g = game;
+  // Game time runs slower in slow motion and stops during a hit-stop; the camera and the
+  // HUD keep real time.
+  let scale = 1;
   if (g && !paused) {
-    acc += dt;
+    if (freeze > 0) {
+      freeze -= dt;
+      scale = 0;
+    } else if (slowMo(g)) scale = 0.4;
+    acc += dt * scale;
     while (acc >= SIM_DT) {
       g.step(SIM_DT, nearInput(g, SIM_DT));
       acc -= SIM_DT;
+      if (g.rally.flightId !== flightId) {
+        flightId = g.rally.flightId;
+        flightClock = 0;
+      } else flightClock += SIM_DT;
     }
     handleEvents(g);
   } else {
     acc = 0;
     keyboard.takePresses();
   }
+  const gdt = paused ? 0 : dt * scale;
 
   shuttleView.root.visible = g !== null;
   if (g) {
     const r = g.rally;
     const { near, far } = r.players;
-    const vdt = paused ? 0 : dt;
-    nearView.update(near.x, near.z, r.swings.near, vdt);
-    farView.update(far.x, far.z, r.swings.far, vdt);
-    shuttleView.update(r.pos, r.vel, r.flight?.landing ?? null, r.phase === 'play', view.camera, paused ? 0 : dt);
-    if (g.match) {
-      hud.setScore(g.match, r.phase === 'serve');
-      scoreboard.set(g.match.score.near, g.match.score.far);
-    } else {
-      hud.setRally(r.hits, r.best);
-      scoreboard.set(r.hits, r.best);
-    }
+    nearView.update(near.x, near.z, r.swings.near, gdt);
+    farView.update(far.x, far.z, r.swings.far, gdt);
+    shuttleView.update(r.pos, r.vel, r.flight?.landing ?? null, r.phase === 'play', view.camera, gdt);
+    squeaks(g, gdt);
+    const board = g.match ? [g.match.score.near, g.match.score.far] : [r.hits, r.best];
+    scoreboard.set(board[0], board[1]);
+    const boardKey = board.join('-');
+    if (lastBoard && boardKey !== lastBoard && g.match) audio.flip();
+    lastBoard = boardKey;
+    if (g.match) hud.setScore(g.match, r.phase === 'serve');
+    else hud.setRally(r.hits, r.best);
     hud.showServeHint(!paused && !demo && r.phase === 'serve' && r.server === 'near' && g.state === 'playing');
     if (orbit) orbit.update();
     else view.update(near.x, near.z, dt);
@@ -228,7 +354,10 @@ renderer.setAnimationLoop(() => {
     if (!orbit) view.update(0, 0, dt);
   }
   crowd.update(paused ? 0 : dt);
+  particles.update(paused ? 0 : (g ? gdt : dt));
   scoreboard.update(dt);
+  ambience.update();
+  music.update();
   hud.update(dt);
   (sky.material as THREE.ShaderMaterial).uniforms.uTime.value += dt;
   post.render(dt);

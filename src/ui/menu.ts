@@ -10,9 +10,11 @@ interface Choices {
   bestOf: 1 | 3;
   /** Character look, for A/B testing the styles. */
   style: StyleName;
+  sound: 'on' | 'off';
+  music: 'on' | 'off';
 }
 
-const DEFAULTS: Choices = { level: 'normal', points: 11, bestOf: 1, style: 'chibi' };
+const DEFAULTS: Choices = { level: 'normal', points: 11, bestOf: 1, style: 'chibi', sound: 'on', music: 'on' };
 
 function load(): Choices {
   try {
@@ -44,6 +46,8 @@ export class Menu {
   onStart: (config: GameConfig) => void = () => {};
   /** Called when the character style chip changes (and once at start-up by the caller). */
   onStyle: (style: StyleName) => void = () => {};
+  /** Called when the sound or music chip changes. */
+  onAudio: (kind: 'sound' | 'music', on: boolean) => void = () => {};
   onResume: () => void = () => {};
 
   constructor(root: HTMLElement) {
@@ -63,6 +67,10 @@ export class Menu {
             <div class="chips" data-key="bestOf"><button data-v="1">${T.oneGame}</button><button data-v="3">${T.bestOf3}</button></div></div>
           <div class="menu-row"><span>${T.characters}</span>
             <div class="chips" data-key="style">${STYLE_NAMES.map((s) => `<button data-v="${s}">${STYLES[s].label}</button>`).join('')}</div></div>
+          <div class="menu-row"><span>${T.sound}</span>
+            <div class="chips" data-key="sound"><button data-v="on">${T.on}</button><button data-v="off">${T.off}</button></div></div>
+          <div class="menu-row"><span>${T.music}</span>
+            <div class="chips" data-key="music"><button data-v="on">${T.on}</button><button data-v="off">${T.off}</button></div></div>
           <div class="menu-actions">
             <button class="btn primary" data-act="match">${T.play} <kbd>Enter</kbd></button>
             <button class="btn" data-act="practice">${T.practice}</button>
@@ -81,10 +89,12 @@ export class Menu {
         const btn = (e.target as HTMLElement).closest('button');
         if (!btn) return;
         const v = btn.dataset.v!;
-        (this.choices as unknown as Record<string, unknown>)[key] = key === 'level' || key === 'style' ? v : Number(v);
+        const text = key === 'level' || key === 'style' || key === 'sound' || key === 'music';
+        (this.choices as unknown as Record<string, unknown>)[key] = text ? v : Number(v);
         save(this.choices);
         this.sync();
         if (key === 'style') this.onStyle(this.choices.style);
+        if (key === 'sound' || key === 'music') this.onAudio(key, v === 'on');
       });
     });
     this.el.querySelector('[data-act="match"]')!.addEventListener('click', () => this.start('match'));
@@ -95,6 +105,18 @@ export class Menu {
 
   get style(): StyleName {
     return this.choices.style;
+  }
+
+  /** Whether sound / music are switched on. */
+  audioOn(kind: 'sound' | 'music'): boolean {
+    return this.choices[kind] !== 'off';
+  }
+
+  /** Sets a sound/music chip from outside (e.g. the mute button). */
+  setAudio(kind: 'sound' | 'music', on: boolean): void {
+    this.choices[kind] = on ? 'on' : 'off';
+    save(this.choices);
+    this.sync();
   }
 
   get visible(): boolean {

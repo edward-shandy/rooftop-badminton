@@ -32,6 +32,10 @@ export class BroadcastCamera {
   private z = 0;
   private zoom = 1;
   private readonly tmp = new THREE.Vector3();
+  /** Current shake strength (metres of jitter) and how long it lasts. */
+  private shakeAmp = 0;
+  private shakeT = 0;
+  private shakeLen = 0;
 
   constructor(aspect: number, zoom = 1) {
     this.camera = new THREE.PerspectiveCamera(BroadcastCamera.FOV, aspect, 0.1, 900);
@@ -45,6 +49,15 @@ export class BroadcastCamera {
     // Portrait: keep the whole court width in view.
     this.camera.fov = aspect < 1 ? 42 / Math.max(aspect, 0.55) : BroadcastCamera.FOV;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** A short jolt, e.g. on a smash. Stronger shakes override weaker ones. */
+  shake(amount: number, seconds = 0.25): void {
+    const left = this.shakeLen > 0 ? this.shakeAmp * Math.max(0, 1 - this.shakeT / this.shakeLen) : 0;
+    if (amount < left) return;
+    this.shakeAmp = amount;
+    this.shakeT = 0;
+    this.shakeLen = seconds;
   }
 
   setZoom(zoom: number): void {
@@ -69,5 +82,13 @@ export class BroadcastCamera {
     this.tmp.sub(this.aim).multiplyScalar(1 / this.zoom);
     this.camera.position.set(aimX + this.tmp.x, aimY + this.tmp.y, aimZ + this.tmp.z);
     this.camera.lookAt(aimX, aimY, aimZ);
+    if (this.shakeLen > 0) {
+      this.shakeT += dt;
+      const k = Math.max(0, 1 - this.shakeT / this.shakeLen);
+      const a = this.shakeAmp * k * k;
+      this.camera.position.x += (Math.random() - 0.5) * 2 * a;
+      this.camera.position.y += (Math.random() - 0.5) * 2 * a;
+      if (k === 0) this.shakeLen = 0;
+    }
   }
 }

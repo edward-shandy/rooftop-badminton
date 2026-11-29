@@ -49,6 +49,7 @@ export class Zoom {
       `<div class="zoom-buttons">
          <button type="button" class="zoom-btn" data-zoom="in" aria-label="${T.zoomIn}">+</button>
          <button type="button" class="zoom-btn" data-zoom="out" aria-label="${T.zoomOut}">−</button>
+         <button type="button" class="zoom-btn sound-btn" aria-label="${T.toggleSound}"></button>
        </div>`,
     );
     const box = root.querySelector<HTMLElement>('.zoom-buttons')!;

@@ -579,3 +579,9 @@ body {
     font-size: 21px;
   }
 }
+
+.zoom-btn.sound-btn {
+  display: grid;
+  place-items: center;
+  margin-top: 6px;
+}
