@@ -10,8 +10,10 @@ import { Game, type GameConfig } from './game/game';
 import type { PlayerInput } from './game/rally';
 import { SIM_DT } from './game/shuttle';
 import { racketColumn } from './game/shots';
+import { buzzHit } from './input/haptics';
 import { Keyboard } from './input/keyboard';
 import { preventPageZoom, TouchControls } from './input/touch';
+import { AdaptiveResolution, resolutionLevels } from './render/adaptive';
 import { BroadcastCamera } from './render/camera';
 import { loadCharacterAsset, STYLE_NAMES, STYLES, type CharacterAsset, type SkinName, type StyleName } from './render/character';
 import { Crowd } from './render/crowd';
@@ -24,6 +26,7 @@ import { createSky } from './render/sky';
 import { createStage, loadRooftop, SUN_DIRECTION } from './render/stage';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
+import { PerfMeter } from './ui/perfMeter';
 import { QuickMenu } from './ui/quickMenu';
 import { T } from './ui/strings';
 import { Zoom } from './ui/zoom';
@@ -64,14 +67,28 @@ zoom.onChange((z) => {
 });
 quick.onZoom = (z) => zoom.set(z);
 
+/** The FPS read-out under the menu button. */
+const perf = new PerfMeter(hudRoot);
+perf.setVisible(quick.settings.fps);
+quick.onFps = (on) => perf.setVisible(on);
+
 /**
- * Graphics quality. High: pixel ratio up to 1.5, 2048 px sun shadows, bloom and SMAA.
- * Low (phones by default, or ?low): pixel ratio 1, 1024 px shadows, no bloom or SMAA.
+ * Render resolution follows the device: it steps down when frames run slow and back up
+ * when there is room (src/render/adaptive.ts). `?noadapt` keeps it fixed, for measuring.
+ */
+const adaptive = new AdaptiveResolution((px) => {
+  renderer.setPixelRatio(px);
+  renderer.setSize(innerWidth, innerHeight, false);
+  post.setSize(innerWidth, innerHeight);
+});
+const adapt = !params.has('noadapt');
+
+/**
+ * Graphics quality. High: resolution up to 1.5x (a retina laptop at 2x fell below 60 fps),
+ * 2048 px sun shadows, bloom and SMAA. Low (phones by default, or ?low): resolution up to
+ * 1x, 1024 px shadows, no bloom or SMAA. Either may drop lower on a struggling device.
  */
 function applyGraphics(q: 'high' | 'low'): void {
-  // High caps at 1.5x: on a retina laptop 2x means 5 million pixels a frame and drops
-  // below 60 fps, while 1.5x holds 60 and looks nearly the same after SMAA.
-  renderer.setPixelRatio(q === 'low' ? 1 : Math.min(devicePixelRatio, 1.5));
   post.dispose();
   post = createPost(renderer, scene, view.camera, q);
   const size = q === 'low' ? 1024 : 2048;
@@ -80,8 +97,8 @@ function applyGraphics(q: 'high' | 'low'): void {
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
   }
-  renderer.setSize(innerWidth, innerHeight, false);
-  post.setSize(innerWidth, innerHeight);
+  const levels = resolutionLevels(q, devicePixelRatio);
+  adaptive.setLevels(adapt ? levels : levels.slice(0, 1));
 }
 applyGraphics(params.has('low') ? 'low' : quick.settings.graphics);
 quick.onGraphics = applyGraphics;
@@ -270,6 +287,7 @@ function handleEvents(g: Game): void {
         if (e.shot === 'smash') stats.smashes++;
       }
       hud.hit(e.side, e.shot, e.quality);
+      if (e.side === 'near' && touch.active && quick.settings.vibration && !demo) buzzHit(e.shot, e.quality);
       audio.hit(e.shot, e.quality, panOf(e.at.x), e.side === 'far');
       const hard = e.shot === 'smash' ? 1 : e.shot === 'clear' || e.shot === 'serveHigh' ? 0.55 : 0.2;
       particles.feathers(e.at, Math.min(1, hard + (e.quality === 'perfect' ? 0.3 : 0)));
@@ -368,7 +386,12 @@ const clock = new THREE.Clock();
 let acc = 0;
 
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.1);
+  const raw = clock.getDelta();
+  const dt = Math.min(raw, 0.1);
+  if (!document.hidden) {
+    adaptive.sample(raw);
+    perf.sample(raw, adaptive.pixelRatio);
+  }
   const g = game;
   // Game time runs slower in slow motion and stops during a hit-stop; the camera and the
   // HUD keep real time.

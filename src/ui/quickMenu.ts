@@ -1,8 +1,9 @@
 // The hamburger menu in the top-right corner, always within reach (like Chef Intern's
-// settings menu): sound and music switches, camera zoom, graphics quality, and the in-game
-// actions (resume, restart, quit to the main menu). Opening it during a game pauses it.
-// Settings are remembered per browser.
+// settings menu): sound, music, vibration, graphics and FPS switches, camera zoom,
+// fullscreen and install-as-app, and the in-game actions (resume, restart, quit to the
+// main menu). Opening it during a game pauses it. Settings are remembered per browser.
 
+import { canVibrate } from '../input/haptics';
 import { MAX_ZOOM, MIN_ZOOM } from '../render/camera';
 import { T } from './strings';
 
@@ -12,13 +13,18 @@ export interface Settings {
   sound: boolean;
   music: boolean;
   graphics: 'high' | 'low';
+  vibration: boolean;
+  /** The FPS read-out under the menu button. */
+  fps: boolean;
 }
+
+type SwitchKey = 'sound' | 'music' | 'vibration' | 'fps';
 
 /** Phones and tablets start on Low graphics. */
 const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 function load(): Settings {
-  const d: Settings = { sound: true, music: true, graphics: COARSE ? 'low' : 'high' };
+  const d: Settings = { sound: true, music: true, graphics: COARSE ? 'low' : 'high', vibration: true, fps: true };
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
@@ -27,6 +33,8 @@ function load(): Settings {
         sound: s.sound !== false,
         music: s.music !== false,
         graphics: s.graphics === 'low' ? 'low' : s.graphics === 'high' ? 'high' : d.graphics,
+        vibration: s.vibration !== false,
+        fps: s.fps !== false,
       };
     }
   } catch {
@@ -44,6 +52,10 @@ const ICON = {
   quality: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
   resume: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>',
   restart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  vibration: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 8v8M20 8v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  fps: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="m12 18 4-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  fullscreen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  install: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   quit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
@@ -53,9 +65,15 @@ export class QuickMenu {
   private readonly panel: HTMLElement;
   private readonly slider: HTMLInputElement;
   private readonly gameActions: HTMLElement;
+  private readonly actions: HTMLElement;
+  private readonly fullscreenBtn: HTMLButtonElement;
+  private readonly installBtn: HTMLButtonElement;
+  /** Chrome's deferred "install this app" prompt, when the browser offers one. */
+  private installPrompt: { prompt(): Promise<unknown> } | null = null;
   onSound: (on: boolean) => void = () => {};
   onMusic: (on: boolean) => void = () => {};
   onGraphics: (q: 'high' | 'low') => void = () => {};
+  onFps: (on: boolean) => void = () => {};
   onZoom: (z: number) => void = () => {};
   /** Opening/closing: the game pauses while it is open. */
   onToggle: (open: boolean) => void = () => {};
@@ -63,28 +81,37 @@ export class QuickMenu {
   onQuit: () => void = () => {};
 
   constructor(root: HTMLElement) {
+    const row = (key: string, icon: string, label: string) =>
+      `<div class="qm-row"><span class="qm-icon">${icon}</span><span>${label}</span>
+         <button type="button" class="switch" data-set="${key}" role="switch" aria-label="${label}"><i></i></button></div>`;
     root.insertAdjacentHTML(
       'beforeend',
       `<button type="button" class="qm-button" aria-label="${T.menu}" aria-expanded="false">${ICON.menu}</button>
        <section class="qm" hidden aria-label="${T.menu}">
          <div class="qm-card">
-           <div class="qm-row"><span class="qm-icon">${ICON.sound}</span><span>${T.sound}</span>
-             <button type="button" class="switch" data-set="sound" role="switch" aria-label="${T.sound}"><i></i></button></div>
-           <div class="qm-row"><span class="qm-icon">${ICON.music}</span><span>${T.music}</span>
-             <button type="button" class="switch" data-set="music" role="switch" aria-label="${T.music}"><i></i></button></div>
-           <div class="qm-row"><span class="qm-icon">${ICON.quality}</span><span>${T.highGraphics}</span>
-             <button type="button" class="switch" data-set="graphics" role="switch" aria-label="${T.highGraphics}"><i></i></button></div>
-           <div class="qm-row qm-zoom"><span class="qm-icon">${ICON.zoom}</span><span>${T.zoom}</span>
-             <div class="qm-zoom-control">
-               <button type="button" class="qm-step" data-zoom="-1" aria-label="${T.zoomOut}">−</button>
-               <input type="range" min="${MIN_ZOOM}" max="${MAX_ZOOM}" step="0.05" aria-label="${T.zoom}" />
-               <button type="button" class="qm-step" data-zoom="1" aria-label="${T.zoomIn}">+</button>
-             </div></div>
-           <p class="qm-hint">${T.zoomHint}</p>
-           <div class="qm-actions" data-game hidden>
-             <button type="button" class="qm-item" data-act="resume">${ICON.resume}<span>${T.resume}</span></button>
-             <button type="button" class="qm-item" data-act="restart">${ICON.restart}<span>${T.restart}</span></button>
-             <button type="button" class="qm-item qm-danger" data-act="quit">${ICON.quit}<span>${T.quit}</span></button>
+           <div class="qm-settings">
+             ${row('sound', ICON.sound, T.sound)}
+             ${row('music', ICON.music, T.music)}
+             ${canVibrate ? row('vibration', ICON.vibration, T.vibration) : ''}
+             ${row('graphics', ICON.quality, T.highGraphics)}
+             ${row('fps', ICON.fps, T.showFps)}
+             <div class="qm-row qm-zoom"><span class="qm-icon">${ICON.zoom}</span><span>${T.zoom}</span>
+               <div class="qm-zoom-control">
+                 <button type="button" class="qm-step" data-zoom="-1" aria-label="${T.zoomOut}">−</button>
+                 <input type="range" min="${MIN_ZOOM}" max="${MAX_ZOOM}" step="0.05" aria-label="${T.zoom}" />
+                 <button type="button" class="qm-step" data-zoom="1" aria-label="${T.zoomIn}">+</button>
+               </div></div>
+             <p class="qm-hint">${T.zoomHint}</p>
+           </div>
+           <div class="qm-actions">
+             <button type="button" class="qm-item" data-act="fullscreen" hidden>${ICON.fullscreen}<span>${T.fullscreen}</span></button>
+             <button type="button" class="qm-item" data-act="install" hidden>${ICON.install}<span>${T.install}</span></button>
+             <p class="qm-hint qm-ios" hidden>${T.iosInstall}</p>
+             <div class="qm-game" data-game hidden>
+               <button type="button" class="qm-item" data-act="resume">${ICON.resume}<span>${T.resume}</span></button>
+               <button type="button" class="qm-item" data-act="restart">${ICON.restart}<span>${T.restart}</span></button>
+               <button type="button" class="qm-item qm-danger" data-act="quit">${ICON.quit}<span>${T.quit}</span></button>
+             </div>
            </div>
          </div>
        </section>`,
@@ -93,6 +120,10 @@ export class QuickMenu {
     this.panel = root.querySelector('.qm')!;
     this.slider = this.panel.querySelector('input[type="range"]')!;
     this.gameActions = this.panel.querySelector('[data-game]')!;
+    this.actions = this.panel.querySelector('.qm-actions')!;
+    this.fullscreenBtn = this.panel.querySelector('[data-act="fullscreen"]')!;
+    this.installBtn = this.panel.querySelector('[data-act="install"]')!;
+    this.setUpAppActions();
 
     this.button.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -108,13 +139,15 @@ export class QuickMenu {
       const el = e.target as HTMLElement;
       const sw = el.closest<HTMLButtonElement>('[data-set]');
       if (sw) {
-        const key = sw.dataset.set as 'sound' | 'music' | 'graphics';
+        const key = sw.dataset.set as SwitchKey | 'graphics';
         if (key === 'graphics') {
           this.settings.graphics = this.settings.graphics === 'high' ? 'low' : 'high';
           this.onGraphics(this.settings.graphics);
         } else {
-          this.settings[key] = !this.settings[key];
-          (key === 'sound' ? this.onSound : this.onMusic)(this.settings[key]);
+          const on = (this.settings[key] = !this.settings[key]);
+          if (key === 'sound') this.onSound(on);
+          if (key === 'music') this.onMusic(on);
+          if (key === 'fps') this.onFps(on);
         }
         this.save();
         this.sync();
@@ -122,7 +155,9 @@ export class QuickMenu {
       const step = el.closest<HTMLButtonElement>('[data-zoom]');
       if (step) this.onZoom(Number(this.slider.value) + Number(step.dataset.zoom) * 0.15);
       const act = el.closest<HTMLButtonElement>('[data-act]')?.dataset.act;
-      if (act) {
+      if (act === 'fullscreen') this.toggleFullscreen();
+      else if (act === 'install') void this.install();
+      else if (act) {
         this.setOpen(false);
         if (act === 'restart') this.onRestart();
         if (act === 'quit') this.onQuit();
@@ -147,7 +182,58 @@ export class QuickMenu {
 
   /** Shows the resume/restart/quit actions only while a game is on. */
   setInGame(on: boolean): void {
+    if (this.gameActions.hidden === !on) return;
     this.gameActions.hidden = !on;
+    this.syncActions();
+  }
+
+  /**
+   * Fullscreen where the browser allows it (not on iPhone), Chrome's install prompt when
+   * offered, and on iPhone Safari a tip to add the game to the home screen, which is the
+   * way to play there without the browser bars. All hidden once running as an app.
+   */
+  private setUpAppActions(): void {
+    const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+    this.fullscreenBtn.hidden = standalone || !document.fullscreenEnabled;
+    document.addEventListener('fullscreenchange', () => {
+      this.fullscreenBtn.querySelector('span')!.textContent = document.fullscreenElement ? T.exitFullscreen : T.fullscreen;
+    });
+    // iPhone Safari has no fullscreen for pages; the home-screen app is the way there.
+    const iphone = /iPhone|iPod/.test(navigator.userAgent);
+    this.panel.querySelector<HTMLElement>('.qm-ios')!.hidden = standalone || !iphone || document.fullscreenEnabled;
+    addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.installPrompt = e as unknown as { prompt(): Promise<unknown> };
+      this.installBtn.hidden = false;
+      this.syncActions();
+    });
+    addEventListener('appinstalled', () => {
+      this.installPrompt = null;
+      this.installBtn.hidden = true;
+      this.syncActions();
+    });
+    this.syncActions();
+  }
+
+  private toggleFullscreen(): void {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  }
+
+  private async install(): Promise<void> {
+    const p = this.installPrompt;
+    if (!p) return;
+    this.installPrompt = null;
+    this.installBtn.hidden = true;
+    this.syncActions();
+    await p.prompt();
+  }
+
+  /** The actions block (and its divider) shows only when something in it does. */
+  private syncActions(): void {
+    const any = [...this.actions.children].some((c) => !(c as HTMLElement).hidden);
+    this.actions.hidden = !any;
+    this.panel.classList.toggle('has-actions', any);
   }
 
   /** Keeps the zoom slider in step with zoom changed elsewhere (wheel, pinch, keys). */
@@ -167,6 +253,8 @@ export class QuickMenu {
     set('sound', this.settings.sound);
     set('music', this.settings.music);
     set('graphics', this.settings.graphics === 'high');
+    set('fps', this.settings.fps);
+    if (canVibrate) set('vibration', this.settings.vibration);
   }
 
   private save(): void {

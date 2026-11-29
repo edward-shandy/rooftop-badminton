@@ -1,0 +1,38 @@
+// A small read-out under the hamburger button: frames per second, the average frame time,
+// the slowest frame in the last half second, and the render resolution the adaptive
+// resolution has picked. Switched on or off from the hamburger menu.
+
+const UPDATE_EVERY = 0.5;
+
+export class PerfMeter {
+  private readonly el: HTMLElement;
+  private time = 0;
+  private frames = 0;
+  private worst = 0;
+
+  constructor(root: HTMLElement) {
+    root.insertAdjacentHTML('beforeend', '<div class="perf" aria-hidden="true"><b>–</b><span></span></div>');
+    this.el = root.querySelector('.perf')!;
+  }
+
+  setVisible(on: boolean): void {
+    this.el.hidden = !on;
+  }
+
+  /** Feed every frame's real duration in seconds and the current pixel ratio. */
+  sample(dt: number, pixelRatio: number): void {
+    if (this.el.hidden || dt <= 0) return;
+    this.time += dt;
+    this.frames++;
+    this.worst = Math.max(this.worst, dt);
+    if (this.time < UPDATE_EVERY) return;
+    const ms = (this.time / this.frames) * 1000;
+    const fps = Math.round(1000 / ms);
+    this.el.className = `perf ${fps >= 55 ? 'good' : fps >= 40 ? 'ok' : 'bad'}`;
+    this.el.firstElementChild!.textContent = `${fps} FPS`;
+    this.el.lastElementChild!.textContent = `${ms.toFixed(1)} ms · max ${(this.worst * 1000).toFixed(0)} · ${pixelRatio}×`;
+    this.time = 0;
+    this.frames = 0;
+    this.worst = 0;
+  }
+}
