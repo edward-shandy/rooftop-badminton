@@ -46,8 +46,10 @@ export class BroadcastCamera {
 
   setAspect(aspect: number): void {
     this.camera.aspect = aspect;
-    // Portrait: keep the whole court width in view.
-    this.camera.fov = aspect < 1 ? 42 / Math.max(aspect, 0.55) : BroadcastCamera.FOV;
+    // Portrait: keep the whole court width in view. Very wide screens (phones held
+    // sideways) get a tighter view, or the court ends up a small strip in the middle.
+    if (aspect < 1) this.camera.fov = 42 / Math.max(aspect, 0.55);
+    else this.camera.fov = BroadcastCamera.FOV - THREE.MathUtils.clamp((aspect - 1.8) * 25, 0, 10);
     this.camera.updateProjectionMatrix();
   }
 

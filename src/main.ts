@@ -24,6 +24,7 @@ import { createSky } from './render/sky';
 import { createStage, loadRooftop, SUN_DIRECTION } from './render/stage';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
+import { QuickMenu } from './ui/quickMenu';
 import { T } from './ui/strings';
 import { Zoom } from './ui/zoom';
 
@@ -49,19 +50,28 @@ scene.add(sky);
 
 const zoom = new Zoom();
 const view = new BroadcastCamera(innerWidth / innerHeight, zoom.get());
-zoom.onChange((z) => view.setZoom(z));
 /** ?low: no ambient occlusion or bloom, for slower devices (a proper setting comes in M6). */
 let post = createPost(renderer, scene, view.camera, 'high');
 const keyboard = new Keyboard();
 const hud = new Hud(hudRoot);
 const menu = new Menu(hudRoot);
+/** The hamburger menu: sound, music, graphics, zoom, and pause/restart/quit in a game. */
+const quick = new QuickMenu(hudRoot);
+quick.showZoom(zoom.get());
+zoom.onChange((z) => {
+  view.setZoom(z);
+  quick.showZoom(z);
+});
+quick.onZoom = (z) => zoom.set(z);
 
 /**
- * Graphics quality. High: full pixel ratio (up to 2), 2048 px sun shadows, bloom and SMAA.
+ * Graphics quality. High: pixel ratio up to 1.5, 2048 px sun shadows, bloom and SMAA.
  * Low (phones by default, or ?low): pixel ratio 1, 1024 px shadows, no bloom or SMAA.
  */
 function applyGraphics(q: 'high' | 'low'): void {
-  renderer.setPixelRatio(q === 'low' ? 1 : Math.min(devicePixelRatio, 2));
+  // High caps at 1.5x: on a retina laptop 2x means 5 million pixels a frame and drops
+  // below 60 fps, while 1.5x holds 60 and looks nearly the same after SMAA.
+  renderer.setPixelRatio(q === 'low' ? 1 : Math.min(devicePixelRatio, 1.5));
   post.dispose();
   post = createPost(renderer, scene, view.camera, q);
   const size = q === 'low' ? 1024 : 2048;
@@ -73,20 +83,14 @@ function applyGraphics(q: 'high' | 'low'): void {
   renderer.setSize(innerWidth, innerHeight, false);
   post.setSize(innerWidth, innerHeight);
 }
-applyGraphics(params.has('low') ? 'low' : menu.graphics);
-menu.onGraphics = applyGraphics;
+applyGraphics(params.has('low') ? 'low' : quick.settings.graphics);
+quick.onGraphics = applyGraphics;
 
 const touch = new TouchControls(document.body);
 touch.onShow = () => hud.setTouch();
 // On a touch screen the controls show up while being built, before onShow is set.
 if (touch.active) hud.setTouch();
-touch.onPause = () => {
-  if (game && game.state !== 'over' && !menu.visible) {
-    paused = true;
-    menu.show(true);
-  }
-};
-if (!debug) zoom.wire(canvas, hudRoot);
+if (!debug) zoom.wire(canvas);
 
 const shuttleView = new ShuttleView();
 scene.add(shuttleView.root);
@@ -96,24 +100,14 @@ scene.add(particles.mesh);
 // Sound: everything is synthesized (src/audio). It starts on the first click or key press.
 const ambience = new Ambience(audio);
 const music = new Music(audio);
-audio.setEnabled('sound', menu.audioOn('sound'));
-audio.setEnabled('music', menu.audioOn('music'));
-const soundBtn = hudRoot.querySelector<HTMLButtonElement>('.sound-btn');
-const SPEAKER_ON =
-  '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-const SPEAKER_OFF =
-  '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+audio.setEnabled('sound', quick.settings.sound);
+audio.setEnabled('music', quick.settings.music);
+quick.onSound = (on) => audio.setEnabled('sound', on);
+quick.onMusic = (on) => audio.setEnabled('music', on);
 function setSound(on: boolean): void {
   audio.setEnabled('sound', on);
-  menu.setAudio('sound', on);
-  if (soundBtn) soundBtn.innerHTML = on ? SPEAKER_ON : SPEAKER_OFF;
+  quick.setSound(on);
 }
-setSound(menu.audioOn('sound'));
-soundBtn?.addEventListener('click', () => {
-  setSound(!audio.isEnabled('sound'));
-  soundBtn.blur();
-});
-menu.onAudio = (kind, on) => (kind === 'sound' ? setSound(on) : audio.setEnabled('music', on));
 // A soft click for every button.
 hudRoot.addEventListener('click', (e) => {
   if ((e.target as HTMLElement).closest('button')) audio.click();
@@ -165,6 +159,18 @@ menu.onResume = () => {
   paused = false;
   menu.hide();
 };
+// Opening the hamburger menu pauses a game; closing it carries on.
+quick.onToggle = (open) => {
+  if (game && game.state !== 'over') paused = open;
+};
+quick.onRestart = () => {
+  if (lastConfig) startGame(lastConfig);
+};
+quick.onQuit = () => {
+  game = null;
+  paused = false;
+  menu.show(false);
+};
 hud.onAgain = () => {
   (document.activeElement as HTMLElement | null)?.blur();
   if (lastConfig) startGame(lastConfig);
@@ -178,15 +184,21 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyM') setSound(!audio.isEnabled('sound'));
   if (e.code === 'Escape') {
-    if (menu.visible && paused) menu.onResume();
-    else if (game && game.state !== 'over') {
-      paused = true;
-      menu.show(true);
-    }
+    if (quick.open) quick.setOpen(false);
+    else if (game && game.state !== 'over' && !menu.visible) quick.setOpen(true);
   } else if (e.code === 'Enter') {
     if (hud.resultVisible) hud.onAgain();
     else if (menu.visible) menu.start('match');
   }
+});
+
+// Leaving the tab (or locking the phone) pauses the match behind the menu and silences
+// the sound until the player comes back.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (game && game.state !== 'over' && !menu.visible && !demo) quick.setOpen(true);
+    void audio.ctx?.suspend();
+  } else void audio.ctx?.resume();
 });
 
 let orbit: { update(): void } | null = null;
@@ -411,6 +423,7 @@ renderer.setAnimationLoop(() => {
   ambience.update();
   music.update();
   touch.setVisible(!!g && !paused && !menu.visible && !hud.resultVisible && g.state !== 'over');
+  quick.setInGame(!!g && g.state !== 'over');
   hud.update(dt);
   (sky.material as THREE.ShaderMaterial).uniforms.uTime.value += dt;
   post.render(dt);

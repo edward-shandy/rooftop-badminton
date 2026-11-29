@@ -1,6 +1,7 @@
-// Touch controls for phones and tablets: a floating joystick on the left half of the screen
-// (push it far to run), SMASH and DROP buttons on the right, and a pause button. They appear
-// on touch screens, or as soon as the screen is touched.
+// Touch controls for phones and tablets: a joystick that always sits in the bottom-left
+// corner (it jumps to wherever the thumb lands on the left half, and goes home on release;
+// push it far to run) and SMASH and DROP buttons on the right. The hamburger menu holds
+// pause and the rest. They appear on touch screens, on the first touch, or with ?touch=1.
 
 import type { MoveInput } from '../game/player';
 import type { Button } from '../game/shots';
@@ -18,7 +19,6 @@ export class TouchControls {
   private vec = { x: 0, y: 0 };
   private presses: Button[] = [];
   private shown = false;
-  onPause: () => void = () => {};
   /** Called once when the controls first appear. */
   onShow: () => void = () => {};
 
@@ -29,9 +29,6 @@ export class TouchControls {
          <div class="touch-stick-zone"><div class="touch-base"><div class="touch-knob"></div></div></div>
          <button type="button" class="touch-btn smash" data-btn="power">${T.hintSmash}</button>
          <button type="button" class="touch-btn drop" data-btn="soft">${T.hintDrop}</button>
-         <button type="button" class="touch-pause" aria-label="${T.pause}">
-           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1.5" fill="currentColor"/></svg>
-         </button>
        </div>`,
     );
     this.root = host.querySelector('.touch')!;
@@ -50,7 +47,7 @@ export class TouchControls {
       this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY };
       this.base.style.left = `${e.clientX}px`;
       this.base.style.top = `${e.clientY}px`;
-      this.base.classList.add('on');
+      this.base.classList.add('on', 'moved');
       this.moveKnob(e.clientX, e.clientY);
     });
     zone.addEventListener('pointermove', (e) => {
@@ -60,7 +57,10 @@ export class TouchControls {
       if (this.stick?.id !== e.pointerId) return;
       this.stick = null;
       this.vec = { x: 0, y: 0 };
-      this.base.classList.remove('on');
+      this.base.classList.remove('on', 'moved');
+      // Back to its home in the corner (set by CSS).
+      this.base.style.left = '';
+      this.base.style.top = '';
       this.knob.style.transform = 'translate(-50%, -50%)';
     };
     zone.addEventListener('pointerup', release);
@@ -77,13 +77,8 @@ export class TouchControls {
       b.addEventListener('pointercancel', up);
       b.addEventListener('pointerleave', up);
     });
-    this.root.querySelector('.touch-pause')!.addEventListener('click', (e) => {
-      (e.currentTarget as HTMLElement).blur();
-      this.onPause();
-    });
-
-    // Show on touch screens, or on the first touch anywhere.
-    if (matchMedia('(pointer: coarse)').matches) this.show();
+    // Show on touch screens, on the first touch anywhere, or with ?touch=1 for testing.
+    if (matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('touch')) this.show();
     addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'touch') this.show();
     });

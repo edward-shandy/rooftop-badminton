@@ -151,12 +151,16 @@ export class Rig {
     this.model.updateMatrixWorld(true);
   }
 
-  /** Frees what this rig made (materials, cap); shared textures and geometry stay. */
+  /**
+   * Frees what this rig made (materials, cap, the skeleton's bone texture on the GPU);
+   * shared textures and geometry stay.
+   */
   dispose(): void {
     this.model.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
-      if (!(m as THREE.SkinnedMesh).isSkinnedMesh) m.geometry.dispose();
+      if ((m as THREE.SkinnedMesh).isSkinnedMesh) (m as THREE.SkinnedMesh).skeleton.dispose();
+      else m.geometry.dispose();
       (m.material as THREE.Material).dispose();
     });
     this.mixer.stopAllAction();

@@ -1,12 +1,12 @@
-// The player's camera zoom: − / + buttons on screen, the mouse wheel or trackpad over the
-// court, a two-finger pinch on touch screens, and the - / = keys. Remembered per browser.
+// The player's camera zoom: the − / + buttons and slider in the quick menu, the mouse wheel
+// or trackpad over the court, a two-finger pinch on touch screens, and the - / = keys.
+// Remembered per browser.
 // Same idea as Chef Intern's zoom.
 
 import { MAX_ZOOM, MIN_ZOOM } from '../render/camera';
-import { T } from './strings';
 
 const STORE_KEY = 'rooftop-badminton:zoom';
-const STEP = 0.15;
+export const ZOOM_STEP = 0.15;
 
 const clamp = (v: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number.isFinite(v) ? v : 1));
 
@@ -42,24 +42,8 @@ export class Zoom {
     this.listeners.add(listener);
   }
 
-  /** Adds the on-screen buttons and wires wheel, pinch and keys on the canvas. */
-  wire(canvas: HTMLCanvasElement, root: HTMLElement): void {
-    root.insertAdjacentHTML(
-      'beforeend',
-      `<div class="zoom-buttons">
-         <button type="button" class="zoom-btn" data-zoom="in" aria-label="${T.zoomIn}">+</button>
-         <button type="button" class="zoom-btn" data-zoom="out" aria-label="${T.zoomOut}">−</button>
-         <button type="button" class="zoom-btn sound-btn" aria-label="${T.toggleSound}"></button>
-       </div>`,
-    );
-    const box = root.querySelector<HTMLElement>('.zoom-buttons')!;
-    box.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-zoom]');
-      if (!btn) return;
-      this.set(this.value + (btn.dataset.zoom === 'in' ? STEP : -STEP));
-      btn.blur(); // keep Space a shot key
-    });
-
+  /** Wires the mouse wheel, pinch and keys on the canvas (the buttons are in the quick menu). */
+  wire(canvas: HTMLCanvasElement): void {
     canvas.addEventListener(
       'wheel',
       (e) => {
@@ -93,8 +77,8 @@ export class Zoom {
     canvas.addEventListener('pointercancel', lift);
 
     addEventListener('keydown', (e) => {
-      if (e.code === 'Equal' || e.code === 'NumpadAdd') this.set(this.value + STEP);
-      else if (e.code === 'Minus' || e.code === 'NumpadSubtract') this.set(this.value - STEP);
+      if (e.code === 'Equal' || e.code === 'NumpadAdd') this.set(this.value + ZOOM_STEP);
+      else if (e.code === 'Minus' || e.code === 'NumpadSubtract') this.set(this.value - ZOOM_STEP);
     });
   }
 }

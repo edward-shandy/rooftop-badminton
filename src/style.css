@@ -520,36 +520,6 @@ body {
   }
 }
 
-/* --- Zoom buttons ------------------------------------------------------------ */
-
-.zoom-buttons {
-  position: absolute;
-  top: max(16px, env(safe-area-inset-top));
-  right: max(16px, env(safe-area-inset-right));
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  pointer-events: auto;
-}
-
-.zoom-btn {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  border: 3px solid var(--brown);
-  background: var(--cream);
-  color: var(--brown);
-  font: 700 24px/1 'Fredoka', system-ui, sans-serif;
-  box-shadow: 0 3px 0 var(--brown);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.zoom-btn:active {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 var(--brown);
-}
-
 /* --- Narrow screens: keep the corner hints and the serve hint apart ------------------ */
 
 @media (max-width: 720px) {
@@ -569,21 +539,6 @@ body {
     font-size: 13px;
     padding: 6px 12px;
   }
-  /* Below the score pill so the two never touch. */
-  .zoom-buttons {
-    top: calc(max(12px, env(safe-area-inset-top)) + 84px);
-  }
-  .zoom-btn {
-    width: 38px;
-    height: 38px;
-    font-size: 21px;
-  }
-}
-
-.zoom-btn.sound-btn {
-  display: grid;
-  place-items: center;
-  margin-top: 6px;
 }
 
 /* --- Touch controls -------------------------------------------------------------- */
@@ -611,19 +566,22 @@ body {
 
 .touch-base {
   position: fixed;
+  /* Home: the bottom-left corner. While a thumb is down it sits where the thumb landed. */
+  left: calc(max(20px, env(safe-area-inset-left)) + 64px);
+  top: calc(100dvh - max(20px, env(safe-area-inset-bottom)) - 64px);
   width: 112px;
   height: 112px;
   margin: -56px 0 0 -56px;
   border-radius: 50%;
-  border: 3px solid rgba(110, 63, 38, 0.55);
-  background: rgba(246, 234, 211, 0.28);
-  opacity: 0;
-  transition: opacity 0.12s;
+  border: 3px solid rgba(110, 63, 38, 0.5);
+  background: rgba(246, 234, 211, 0.22);
+  opacity: 0.75;
   pointer-events: none;
 }
 
 .touch-base.on {
   opacity: 1;
+  background: rgba(246, 234, 211, 0.32);
 }
 
 .touch-knob {
@@ -675,22 +633,6 @@ body {
   box-shadow: 0 1px 0 var(--brown);
 }
 
-.touch-pause {
-  position: absolute;
-  top: max(14px, env(safe-area-inset-top));
-  left: max(14px, env(safe-area-inset-left));
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  border: 3px solid var(--brown);
-  background: var(--cream);
-  color: var(--brown);
-  box-shadow: 0 3px 0 var(--brown);
-  pointer-events: auto;
-}
-
 /* With touch controls the key hints are noise; the serve hint moves above the buttons. */
 body.touch-ui .hint {
   display: none;
@@ -724,4 +666,319 @@ body.touch-ui #game {
 body.touch-ui .menu .controls,
 body.touch-ui .btn kbd {
   display: none;
+}
+
+/* --- Hamburger menu (top right) ---------------------------------------------------- */
+
+.qm-button {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  border: 3px solid var(--brown);
+  background: var(--cream);
+  color: var(--brown);
+  box-shadow: 0 3px 0 var(--brown);
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.qm-button svg {
+  width: 24px;
+  height: 24px;
+}
+
+.qm-button[aria-expanded='true'] {
+  background: #ffd45a;
+}
+
+.qm {
+  position: absolute;
+  top: calc(max(14px, env(safe-area-inset-top)) + 54px);
+  right: max(14px, env(safe-area-inset-right));
+  z-index: 6;
+  pointer-events: auto;
+  transform-origin: top right;
+  animation: qm-in 0.16s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.qm[hidden] {
+  display: none;
+}
+
+@keyframes qm-in {
+  from {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+}
+
+.qm-card {
+  display: grid;
+  gap: 2px;
+  width: min(290px, calc(100vw - 28px));
+  max-height: calc(100dvh - 90px);
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: 20px;
+  background: var(--cream);
+  border: 4px solid var(--brown);
+  box-shadow: 0 6px 0 var(--brown);
+}
+
+.qm-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.qm-icon,
+.qm-item svg {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  color: #2f7d74;
+}
+
+.qm-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.switch {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(110, 63, 38, 0.25);
+  cursor: pointer;
+  transition: background 0.18s ease-out;
+}
+
+.switch i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 0.18s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.switch[aria-checked='true'] {
+  background: #2f7d74;
+}
+
+.switch[aria-checked='true'] i {
+  transform: translateX(20px);
+}
+
+.qm-zoom {
+  grid-template-columns: 24px auto minmax(0, 1fr);
+}
+
+.qm-zoom-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.qm-zoom-control input {
+  flex: 1;
+  min-width: 60px;
+  accent-color: var(--terracotta);
+}
+
+.qm-step {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  font: 700 18px/1 'Fredoka', system-ui, sans-serif;
+  color: var(--brown);
+  background: rgba(110, 63, 38, 0.12);
+  cursor: pointer;
+}
+
+.qm-hint {
+  margin: -4px 8px 4px 42px;
+  font-size: 12px;
+  line-height: 1.35;
+  opacity: 0.75;
+}
+
+.qm-actions {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 2px dashed rgba(110, 63, 38, 0.25);
+}
+
+.qm-actions[hidden] {
+  display: none;
+}
+
+.qm-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font: 700 15px 'Fredoka', system-ui, sans-serif;
+  color: var(--brown);
+  text-align: left;
+  cursor: pointer;
+}
+
+.qm-item:hover {
+  background: rgba(110, 63, 38, 0.08);
+}
+
+.qm-danger,
+.qm-danger svg {
+  color: #b5432b;
+}
+
+/* --- Landscape phones and other short screens --------------------------------------- */
+
+@media (max-height: 500px) {
+  .score-pill {
+    top: max(8px, env(safe-area-inset-top));
+    padding: 4px;
+    gap: 6px;
+    border-width: 3px;
+  }
+  .score-pill .avatar {
+    width: 38px;
+    height: 38px;
+    font-size: 10px;
+  }
+  .score-pill .pts {
+    font-size: 24px;
+  }
+  .score-tag {
+    top: calc(max(8px, env(safe-area-inset-top)) + 54px);
+    font-size: 12px;
+  }
+  .rally-pill {
+    top: max(8px, env(safe-area-inset-top));
+  }
+  .qm-button {
+    top: max(8px, env(safe-area-inset-top));
+    width: 40px;
+    height: 40px;
+  }
+  .qm {
+    top: calc(max(8px, env(safe-area-inset-top)) + 48px);
+  }
+  .qm-card {
+    max-height: calc(100dvh - 64px);
+    padding: 7px 10px;
+  }
+  .qm-row {
+    padding: 5px 8px;
+  }
+  .qm-hint {
+    display: none;
+  }
+  .qm-item {
+    padding: 6px 8px;
+  }
+  .pop {
+    top: 34%;
+    font-size: clamp(30px, 6vw, 52px);
+  }
+  .banner {
+    top: 30%;
+  }
+  .banner .big {
+    font-size: clamp(32px, 6vw, 56px);
+  }
+  /* Menu and result cards: two columns so they fit without scrolling. */
+  .menu-card {
+    width: min(720px, 100%);
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    grid-template-areas:
+      'title rows'
+      'tag rows'
+      'actions rows'
+      'controls rows';
+    column-gap: 22px;
+    align-items: center;
+    padding: 14px 18px;
+  }
+  .menu-card h1 {
+    grid-area: title;
+    font-size: 34px;
+  }
+  .menu-card .tagline {
+    grid-area: tag;
+    margin: 6px 0 4px;
+    font-size: 14px;
+  }
+  .menu-card .menu-actions {
+    grid-area: actions;
+    margin-top: 8px;
+  }
+  .menu-card .controls {
+    grid-area: controls;
+    margin-top: 8px;
+  }
+  .menu-card .menu-rows {
+    grid-area: rows;
+  }
+  .menu-row {
+    margin: 6px 0;
+  }
+  .result-card {
+    padding: 14px 18px;
+  }
+  .result-card h2 {
+    font-size: 36px;
+  }
+  .games-line {
+    margin: 8px 0 10px;
+  }
+  /* Touch controls a little smaller and tucked into the corners. */
+  .touch-btn.smash {
+    width: 76px;
+    height: 76px;
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 50px);
+  }
+  .touch-btn.drop {
+    width: 62px;
+    height: 62px;
+    right: calc(max(20px, env(safe-area-inset-right)) + 84px);
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+  .touch-base {
+    top: calc(100dvh - max(14px, env(safe-area-inset-bottom)) - 60px);
+  }
+  body.touch-ui .serve-hint {
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+  .touch-stick-zone {
+    height: 100%;
+    width: 42%;
+  }
 }
