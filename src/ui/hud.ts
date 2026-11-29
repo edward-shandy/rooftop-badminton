@@ -44,7 +44,7 @@ export class Hud {
        <div class="serve-hint" hidden>${T.serveHint}</div>
        <div class="result" hidden>
          <div class="result-card">
-           <h2></h2><p class="games-line"></p>
+           <h2></h2><p class="games-line"></p><p class="stats-line"></p>
            <div class="menu-actions">
              <button class="btn primary" data-act="again">${T.playAgain} <kbd>Enter</kbd></button>
              <button class="btn" data-act="menu">${T.menu}</button>
@@ -117,6 +117,11 @@ export class Hud {
     this.tag.hidden = !tag;
   }
 
+  /** Switches the serve hint to name the on-screen buttons. */
+  setTouch(): void {
+    this.hint.innerHTML = T.serveHintTouch;
+  }
+
   showServeHint(show: boolean): void {
     if (this.hint.hidden === !show) return;
     this.hint.hidden = !show;
@@ -168,10 +173,11 @@ export class Hud {
     this.bannerTimer = gameWon ? 2.6 : 1.4;
   }
 
-  showResult(match: Match): void {
+  showResult(match: Match, stats?: { longest: number; perfect: number; smashes: number; winners: number }): void {
     const won = match.winner === 'near';
     this.result.querySelector('h2')!.textContent = won ? T.win : T.lose;
     this.result.querySelector('.games-line')!.textContent = match.history.map((g) => `${g.near}–${g.far}`).join('  ·  ');
+    this.result.querySelector('.stats-line')!.innerHTML = stats ? T.stats(stats) : '';
     this.result.className = `result ${won ? 'win' : 'lose'}`;
     this.result.hidden = false;
     this.tag.hidden = true;

@@ -585,3 +585,143 @@ body {
   place-items: center;
   margin-top: 6px;
 }
+
+/* --- Touch controls -------------------------------------------------------------- */
+
+.touch {
+  position: fixed;
+  inset: 0;
+  z-index: 3; /* above the canvas and HUD, below the menu and result cards (z 5 inside #hud) */
+  pointer-events: none;
+}
+
+.touch[hidden] {
+  display: none;
+}
+
+.touch-stick-zone {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 50%;
+  height: 62%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-base {
+  position: fixed;
+  width: 112px;
+  height: 112px;
+  margin: -56px 0 0 -56px;
+  border-radius: 50%;
+  border: 3px solid rgba(110, 63, 38, 0.55);
+  background: rgba(246, 234, 211, 0.28);
+  opacity: 0;
+  transition: opacity 0.12s;
+  pointer-events: none;
+}
+
+.touch-base.on {
+  opacity: 1;
+}
+
+.touch-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--cream);
+  border: 3px solid var(--brown);
+  box-shadow: 0 3px 0 var(--brown);
+  transform: translate(-50%, -50%);
+}
+
+.touch-btn {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 4px solid var(--brown);
+  box-shadow: 0 4px 0 var(--brown);
+  font: 700 15px/1 'Fredoka', system-ui, sans-serif;
+  color: var(--cream);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.touch-btn.smash {
+  right: max(20px, env(safe-area-inset-right));
+  bottom: calc(max(24px, env(safe-area-inset-bottom)) + 62px);
+  width: 88px;
+  height: 88px;
+  background: var(--terracotta);
+}
+
+.touch-btn.drop {
+  right: calc(max(20px, env(safe-area-inset-right)) + 96px);
+  bottom: max(24px, env(safe-area-inset-bottom));
+  width: 72px;
+  height: 72px;
+  background: #2f7d74;
+}
+
+.touch-btn.down {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--brown);
+}
+
+.touch-pause {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 3px solid var(--brown);
+  background: var(--cream);
+  color: var(--brown);
+  box-shadow: 0 3px 0 var(--brown);
+  pointer-events: auto;
+}
+
+/* With touch controls the key hints are noise; the serve hint moves above the buttons. */
+body.touch-ui .hint {
+  display: none;
+}
+
+body.touch-ui .serve-hint {
+  bottom: calc(max(24px, env(safe-area-inset-bottom)) + 166px);
+}
+
+body.touch-ui #game {
+  touch-action: none;
+}
+
+/* --- Result stats ------------------------------------------------------------------ */
+
+.stats-line {
+  margin: -8px 0 16px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.stats-line b {
+  color: var(--terracotta);
+}
+
+.stats-line:empty {
+  display: none;
+}
+
+/* Keyboard hints mean nothing on a touch screen. */
+body.touch-ui .menu .controls,
+body.touch-ui .btn kbd {
+  display: none;
+}

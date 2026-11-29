@@ -12,9 +12,13 @@ interface Choices {
   style: StyleName;
   sound: 'on' | 'off';
   music: 'on' | 'off';
+  graphics: 'high' | 'low';
 }
 
-const DEFAULTS: Choices = { level: 'normal', points: 11, bestOf: 1, style: 'chibi', sound: 'on', music: 'on' };
+/** Phones and tablets start on Low graphics. */
+const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
+const DEFAULTS: Choices = { level: 'normal', points: 11, bestOf: 1, style: 'chibi', sound: 'on', music: 'on', graphics: COARSE ? 'low' : 'high' };
 
 function load(): Choices {
   try {
@@ -48,6 +52,8 @@ export class Menu {
   onStyle: (style: StyleName) => void = () => {};
   /** Called when the sound or music chip changes. */
   onAudio: (kind: 'sound' | 'music', on: boolean) => void = () => {};
+  /** Called when the graphics chip changes. */
+  onGraphics: (quality: 'high' | 'low') => void = () => {};
   onResume: () => void = () => {};
 
   constructor(root: HTMLElement) {
@@ -71,6 +77,8 @@ export class Menu {
             <div class="chips" data-key="sound"><button data-v="on">${T.on}</button><button data-v="off">${T.off}</button></div></div>
           <div class="menu-row"><span>${T.music}</span>
             <div class="chips" data-key="music"><button data-v="on">${T.on}</button><button data-v="off">${T.off}</button></div></div>
+          <div class="menu-row"><span>${T.graphics}</span>
+            <div class="chips" data-key="graphics"><button data-v="high">${T.high}</button><button data-v="low">${T.low}</button></div></div>
           <div class="menu-actions">
             <button class="btn primary" data-act="match">${T.play} <kbd>Enter</kbd></button>
             <button class="btn" data-act="practice">${T.practice}</button>
@@ -89,12 +97,13 @@ export class Menu {
         const btn = (e.target as HTMLElement).closest('button');
         if (!btn) return;
         const v = btn.dataset.v!;
-        const text = key === 'level' || key === 'style' || key === 'sound' || key === 'music';
+        const text = key !== 'points' && key !== 'bestOf';
         (this.choices as unknown as Record<string, unknown>)[key] = text ? v : Number(v);
         save(this.choices);
         this.sync();
         if (key === 'style') this.onStyle(this.choices.style);
         if (key === 'sound' || key === 'music') this.onAudio(key, v === 'on');
+        if (key === 'graphics') this.onGraphics(this.choices.graphics);
       });
     });
     this.el.querySelector('[data-act="match"]')!.addEventListener('click', () => this.start('match'));
@@ -105,6 +114,10 @@ export class Menu {
 
   get style(): StyleName {
     return this.choices.style;
+  }
+
+  get graphics(): 'high' | 'low' {
+    return this.choices.graphics === 'low' ? 'low' : 'high';
   }
 
   /** Whether sound / music are switched on. */

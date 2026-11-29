@@ -71,7 +71,7 @@ Zoom kamera: tombol − / + di kanan atas, scroll mouse/trackpad, pinch dua jari
 
 Semua teks di game berbahasa Inggris (default), dikumpulkan di `src/ui/strings.ts`.
 
-Kontrol sentuh (M6): joystick virtual + 2 tombol besar.
+Kontrol sentuh (M6, sudah ada): joystick melayang di separuh kiri layar (dorong jauh untuk lari), tombol **SMASH** dan **DROP** di kanan bawah, tombol pause di kiri atas. Muncul otomatis di layar sentuh.
 
 ### Timing
 - Ada **jendela pukul** ketika kok masuk ke bola jangkauan di sekitar pemain.
@@ -182,7 +182,7 @@ Centang kalau sudah selesai.
 - [x] **M3 – Look:** modeling semua properti di Blender, bake lightmap, gobo daun, post-processing, skyline kota. → **Tampilan setara referensi.** *(Selesai 2026-11-28: `blender/build_rooftop.py` membangun atap, properti, lampu gantung, bendera segitiga, dan kota berjendela, lalu bake cahaya di Cycles. Game menggambar hasil bake tanpa lighting, dengan bayangan realtime untuk pemain dan kok.)*
 - [x] **M4 – Karakter:** chibi dengan rig dan animasi (idle, lari, ayun, smash lompat, menang, kalah), penonton, papan skor flip. *(Selesai 2026-11-28: karakter Kenney Protagonists dengan baju sporty dan topi, ayunan raket, selebrasi poin/menang/kalah, 13 penonton yang duduk/berdiri dan bersorak, papan skor flip yang angkanya membalik.)*
 - [x] **M5 – Juice & audio:** hit-stop, slow-mo, partikel, kamera shake, semua suara dan musik. *(Selesai 2026-11-29: semua suara dibuat lewat Web Audio di kode, tanpa file. Pukulan per jenis, decit sepatu, net, kok jatuh, sorakan dan "ooh" penonton, chime poin, fanfare, papan skor, suasana kota, musik lo-fi. Hit-stop dan guncangan kamera saat smash, slow-mo di game/match point, bulu kok, debu, confetti.)*
-- [ ] **M6 – Polish:** menu, layar hasil, kontrol sentuh, setting grafis low/high, deploy ke Cloudflare.
+- [x] **M6 – Polish:** menu, layar hasil, kontrol sentuh, setting grafis low/high, deploy ke Cloudflare. *(Selesai 2026-11-29: joystick + tombol SMASH/DROP + pause di layar sentuh, setting Graphics High/Low (Low otomatis di HP), statistik match di layar hasil, progres loading, favicon dan meta, deploy Cloudflare lewat `wrangler.jsonc`.)*
 
 **Fase 2:** online 1v1 (room code, Worker + Durable Object; yang dikirim cuma event pukulan dan kedua client mensimulasikan lintasan yang sama, server memvalidasi dan menghitung skor), mode ganda, varian rooftop senja/malam (set lightmap kedua), angin sebagai modifier.
 
@@ -243,6 +243,7 @@ Centang kalau sudah selesai.
 | 2026-11-28 | **M4:** baju sporty dibuat dengan mengecat ulang atlas skin Kenney per area (baju polos tanpa motif, celana dengan lipatan dipertahankan, sarung tangan jadi tangan, aksen sepatu, warna kulit dan rambut) lewat `blender/build_skins.py` (numpy di Blender). Spesifikasi outfit di `shared/characters.json`. Topi baseball dibuat di kode dan ditempel ke tulang kepala |
 | 2026-11-28 | Penonton: 13 orang dari model yang sama dengan 8 outfit dan warna topi berbeda (dua dari tiga pakai topi): duduk di bangku, kursi payung dan kursi wasit (pose duduk diatur di tulang kaki, karena pack tidak punya animasi duduk), atau berdiri dekat dinding. Bersorak saat poin (lebih heboh untuk poin pemain dan akhir game), yang berdiri ikut melompat |
 | 2026-11-28 | Selebrasi pemain: angkat raket saat menang poin; di akhir match pemenang melompat dengan dua tangan terangkat, yang kalah menunduk. Papan skor flip memakai kartu `CanvasTexture` di atas panel papan yang di-bake, membalik saat angka berubah (mode latihan: rally dan rekor) |
+| 2026-11-29 | **Polish (M6):** kontrol sentuh: joystick muncul di titik jari menyentuh (separuh kiri), lari kalau didorong >85%, tombol SMASH/DROP, pause; petunjuk keyboard disembunyikan di layar sentuh. Setting Graphics: High (pixel ratio s/d 2, shadow 2048 px, bloom, SMAA) atau Low (pixel ratio 1, shadow 1024 px, tanpa bloom/SMAA), default Low di perangkat sentuh. Layar hasil menampilkan rally terpanjang, PERFECT, smash dan winner. Progres loading dalam persen, favicon kok, meta deskripsi |
 | 2026-11-29 | **Audio (M5):** semua suara disintesis dengan Web Audio (`src/audio/`), jadi tidak ada file audio, unduhan, atau lisensi. Tiga jalur: efek, suasana, musik, lalu limiter. Audio baru jalan setelah klik/tombol pertama (aturan browser). Pengaturan Sound/Music di menu, tombol speaker di samping zoom, dan tombol `M`. Bisa diganti rekaman CC0 nanti kalau perlu |
 | 2026-11-29 | Musik: loop lo-fi 78 BPM, empat bar (Fmaj9 – Em7 – Dm9 – Cmaj7), electric piano, bass, drum swing, desis vinyl. Suasana: dengung lalu lintas, angin, burung sesekali, klakson jauh |
 | 2026-11-29 | Juice: hit-stop 50–90 ms dan guncangan kamera saat smash (lebih kuat kalau PERFECT). Slow-mo ×0.4 di game/match point pada setengah detik terakhir kok yang akan mengakhiri rally (keluar, atau jatuh jauh dari jangkauan penerima). Bulu kok saat dipukul keras, debu saat kok jatuh, confetti saat menang match |

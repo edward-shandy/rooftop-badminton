@@ -52,6 +52,7 @@ export interface Post {
   composer: EffectComposer;
   setSize(w: number, h: number): void;
   render(dt: number): void;
+  dispose(): void;
 }
 
 /**
@@ -90,6 +91,9 @@ export function createPost(
     },
     render(dt) {
       composer.render(dt);
+    },
+    dispose() {
+      composer.dispose();
     },
   };
 }

@@ -11,6 +11,7 @@ import type { PlayerInput } from './game/rally';
 import { SIM_DT } from './game/shuttle';
 import { racketColumn } from './game/shots';
 import { Keyboard } from './input/keyboard';
+import { preventPageZoom, TouchControls } from './input/touch';
 import { BroadcastCamera } from './render/camera';
 import { loadCharacterAsset, STYLE_NAMES, STYLES, type CharacterAsset, type SkinName, type StyleName } from './render/character';
 import { Crowd } from './render/crowd';
@@ -23,6 +24,7 @@ import { createSky } from './render/sky';
 import { createStage, loadRooftop, SUN_DIRECTION } from './render/stage';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
+import { T } from './ui/strings';
 import { Zoom } from './ui/zoom';
 
 const PAL = data.palette;
@@ -35,7 +37,13 @@ const debug = params.has('debug');
 /** ?demo: the computer plays the near side too, in an endless match. */
 const demo = params.has('demo');
 
-const { renderer, scene } = createStage(canvas);
+// Loading progress for everything the loaders fetch (rooftop, characters, textures).
+THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => {
+  loading.textContent = `${T.loading} ${Math.round((loaded / Math.max(1, total)) * 100)}%`;
+};
+preventPageZoom();
+
+const { renderer, scene, sun } = createStage(canvas);
 const sky = createSky({ top: PAL.skyTop, mid: PAL.skyMid, horizon: PAL.skyHorizon, sun: PAL.sun, sunDirection: SUN_DIRECTION });
 scene.add(sky);
 
@@ -43,10 +51,41 @@ const zoom = new Zoom();
 const view = new BroadcastCamera(innerWidth / innerHeight, zoom.get());
 zoom.onChange((z) => view.setZoom(z));
 /** ?low: no ambient occlusion or bloom, for slower devices (a proper setting comes in M6). */
-const post = createPost(renderer, scene, view.camera, params.has('low') ? 'low' : 'high');
+let post = createPost(renderer, scene, view.camera, 'high');
 const keyboard = new Keyboard();
 const hud = new Hud(hudRoot);
 const menu = new Menu(hudRoot);
+
+/**
+ * Graphics quality. High: full pixel ratio (up to 2), 2048 px sun shadows, bloom and SMAA.
+ * Low (phones by default, or ?low): pixel ratio 1, 1024 px shadows, no bloom or SMAA.
+ */
+function applyGraphics(q: 'high' | 'low'): void {
+  renderer.setPixelRatio(q === 'low' ? 1 : Math.min(devicePixelRatio, 2));
+  post.dispose();
+  post = createPost(renderer, scene, view.camera, q);
+  const size = q === 'low' ? 1024 : 2048;
+  if (sun.shadow.mapSize.x !== size) {
+    sun.shadow.mapSize.set(size, size);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  }
+  renderer.setSize(innerWidth, innerHeight, false);
+  post.setSize(innerWidth, innerHeight);
+}
+applyGraphics(params.has('low') ? 'low' : menu.graphics);
+menu.onGraphics = applyGraphics;
+
+const touch = new TouchControls(document.body);
+touch.onShow = () => hud.setTouch();
+// On a touch screen the controls show up while being built, before onShow is set.
+if (touch.active) hud.setTouch();
+touch.onPause = () => {
+  if (game && game.state !== 'over' && !menu.visible) {
+    paused = true;
+    menu.show(true);
+  }
+};
 if (!debug) zoom.wire(canvas, hudRoot);
 
 const shuttleView = new ShuttleView();
@@ -87,8 +126,12 @@ let demoAi: Ai | null = null;
 let nearView!: PlayerView;
 let farView!: PlayerView;
 
+/** This match's numbers for the result screen. */
+const stats = { longest: 0, perfect: 0, smashes: 0, winners: 0 };
+
 function startGame(config: GameConfig): void {
   lastConfig = config;
+  Object.assign(stats, { longest: 0, perfect: 0, smashes: 0, winners: 0 });
   game = new Game(config, (Date.now() & 0xffff) + 1);
   demoAi = demo ? new Ai('near', 'hard', 3) : null;
   paused = false;
@@ -193,9 +236,12 @@ if (demo) startGame({ mode: 'match', level: 'normal', match: { pointsToWin: 11, 
 else menu.show(false);
 
 function nearInput(g: Game, dt: number): PlayerInput {
-  const presses = keyboard.takePresses();
+  const presses = [...keyboard.takePresses(), ...touch.takePresses()];
   if (demoAi) return demoAi.step(g.rally, dt);
-  return { move: keyboard.move(), presses };
+  // The joystick wins while it is held; otherwise the keys.
+  const stick = touch.move();
+  const move = stick.x !== 0 || stick.forward !== 0 ? stick : keyboard.move();
+  return { move, presses };
 }
 
 /** Left/right placement of a sound from its court x. */
@@ -207,6 +253,10 @@ let freeze = 0;
 function handleEvents(g: Game): void {
   for (const e of g.drain()) {
     if (e.type === 'hit') {
+      if (e.side === 'near' && !e.shot.startsWith('serve')) {
+        if (e.quality === 'perfect') stats.perfect++;
+        if (e.shot === 'smash') stats.smashes++;
+      }
       hud.hit(e.side, e.shot, e.quality);
       audio.hit(e.shot, e.quality, panOf(e.at.x), e.side === 'far');
       const hard = e.shot === 'smash' ? 1 : e.shot === 'clear' || e.shot === 'serveHigh' ? 0.55 : 0.2;
@@ -223,6 +273,8 @@ function handleEvents(g: Game): void {
       audio.whiff(panOf(g.rally.players[e.side].x));
     } else if (e.type === 'net') audio.net(panOf(e.at.x));
     else if (e.type === 'land') {
+      stats.longest = Math.max(stats.longest, g.rally.hits);
+      if (e.reason === 'in' && e.winner === 'near') stats.winners++;
       audio.land(panOf(e.at.x), e.side === 'far');
       particles.dust(e.at);
     } else if (e.type === 'serveReady') shuttleView.resetTrail();
@@ -251,7 +303,7 @@ function handleEvents(g: Game): void {
       audio.crowd('cheer', won ? 1 : 0.5, 4);
       if (won) particles.confetti();
       if (demo) setTimeout(() => startGame(lastConfig!), 3000);
-      else hud.showResult(g.match!);
+      else hud.showResult(g.match!, stats);
     }
   }
 }
@@ -358,6 +410,7 @@ renderer.setAnimationLoop(() => {
   scoreboard.update(dt);
   ambience.update();
   music.update();
+  touch.setVisible(!!g && !paused && !menu.visible && !hud.resultVisible && g.state !== 'over');
   hud.update(dt);
   (sky.material as THREE.ShaderMaterial).uniforms.uTime.value += dt;
   post.render(dt);

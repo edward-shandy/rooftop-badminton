@@ -22,6 +22,10 @@ export const T = {
   on: 'On',
   off: 'Off',
   toggleSound: 'Sound on/off',
+  pause: 'Pause',
+  graphics: 'Graphics',
+  high: 'High',
+  low: 'Low',
   level: { easy: 'Easy', normal: 'Normal', hard: 'Hard' } satisfies Record<Level, string>,
   oneGame: '1 game',
   bestOf3: 'Best of 3',
@@ -40,6 +44,7 @@ export const T = {
   hintSmash: 'Smash',
   hintDrop: 'Drop',
   serveHint: `${kbd(KEYS.smash)} high serve &nbsp;·&nbsp; ${kbd(KEYS.drop)} short serve`,
+  serveHintTouch: `Tap ${kbd('SMASH')} to serve high, ${kbd('DROP')} to serve short`,
 
   // Score and rally
   you: 'You',
@@ -76,5 +81,7 @@ export const T = {
   win: 'YOU WIN!',
   lose: 'You lost…',
   playAgain: 'Play again',
+  stats: (s: { longest: number; perfect: number; smashes: number; winners: number }) =>
+    `Longest rally <b>${s.longest}</b> · Perfect hits <b>${s.perfect}</b> · Smashes <b>${s.smashes}</b> · Winners <b>${s.winners}</b>`,
   menu: 'Menu',
 };
