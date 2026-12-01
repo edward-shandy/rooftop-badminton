@@ -86,7 +86,10 @@ export class Menu {
         this.hide();
         this.onHowTo();
       } else if (act === 'resume') this.onResume();
-      (document.activeElement as HTMLElement | null)?.blur(); // keep Space a shot key
+      // A clicked button gives up focus so Space stays a shot key; the code box keeps it,
+      // or a click on it would never let you type.
+      const button = (e.target as HTMLElement).closest('button');
+      if (button && document.activeElement === button) button.blur();
     });
   }
 
