@@ -1274,6 +1274,66 @@ body.touch-ui .btn kbd {
   color: #2f7d74;
 }
 
+/* Join a friend's room by code. */
+.home-join {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.home-join label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cream);
+  text-shadow: 0 1px 4px rgba(40, 20, 10, 0.7);
+}
+
+.home-join-row {
+  display: flex;
+  gap: 8px;
+}
+
+.home-join input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 14px;
+  border: 3px solid var(--brown);
+  border-radius: 999px;
+  background: #fffaf0;
+  font: 700 18px 'Fredoka', system-ui, sans-serif;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+  color: var(--brown);
+}
+
+.home-join input::placeholder {
+  color: rgba(110, 63, 38, 0.35);
+}
+
+.home-join .btn {
+  padding: 8px 20px;
+  font-size: 16px;
+  background: #9fd3c7;
+}
+
+.home-join .btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.home-join-note {
+  margin: 2px 0 0;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(246, 234, 211, 0.92);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.home-join-note[hidden] {
+  display: none;
+}
+
 /* Phones held upright: the panel moves to the bottom, in reach of the thumbs. */
 @media (max-width: 720px) {
   .home-scrim {
@@ -1416,6 +1476,17 @@ body.touch-ui .btn kbd {
   .home-profile img {
     width: 30px;
     height: 30px;
+  }
+  .home-join label {
+    display: none;
+  }
+  .home-join input {
+    padding: 4px 12px;
+    font-size: 15px;
+  }
+  .home-join .btn {
+    padding: 4px 14px;
+    font-size: 14px;
   }
   .menu-card {
     width: min(720px, 100%);

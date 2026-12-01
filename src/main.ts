@@ -465,6 +465,13 @@ roomScreen.onBack = () => {
   showHome();
 };
 menu.onRoom = openRoom;
+// Joining by code: your own room opens; anyone else's needs online play, which comes next.
+menu.onJoin = (code) => {
+  if (room?.code === code) {
+    menu.hide();
+    showRoom();
+  } else menu.showJoinNote(T.joinSoon(code));
+};
 menu.onHowTo = () => quick.onHowTo();
 menu.onPractice = () => play(practiceConfig());
 
@@ -474,6 +481,12 @@ scene.add(scoreboard.root);
 nearView.update(0, 5.1, null, 0);
 farView.update(0, -5.1, null, 0);
 loading.hidden = true;
+// An invite link (?room=CODE) fills in the code box on the home screen.
+const invited = (params.get('room') ?? '').toUpperCase();
+if (/^[A-Z0-9]{4}$/.test(invited)) {
+  menu.setJoinCode(invited);
+  menu.onJoin(invited);
+}
 // The Chef Intern crew (2.7 MB) loads behind the first screen; until then anyone who picked
 // one of them is drawn as Ace.
 loadKayKit(characters)

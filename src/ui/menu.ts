@@ -1,4 +1,5 @@
 import type { Format } from '../game/game';
+import { CODE_ALPHABET, CODE_LENGTH } from '../game/room';
 import { T } from './strings';
 
 /**
@@ -20,6 +21,11 @@ export class Menu {
   onPractice: () => void = () => {};
   onHowTo: () => void = () => {};
   onResume: () => void = () => {};
+  /** A full, well-formed room code was entered. */
+  onJoin: (code: string) => void = () => {};
+  private readonly joinInput: HTMLInputElement;
+  private readonly joinButton: HTMLButtonElement;
+  private readonly joinNote: HTMLElement;
 
   constructor(root: HTMLElement) {
     root.insertAdjacentHTML(
@@ -38,6 +44,14 @@ export class Menu {
             <button type="button" class="btn" data-act="howto">${T.howToPlay}</button>
             <button type="button" class="btn ghost" data-act="resume" hidden>${T.resume} <kbd>Esc</kbd></button>
           </div>
+          <form class="home-join" autocomplete="off">
+            <label for="join-code">${T.joinRoom}</label>
+            <div class="home-join-row">
+              <input id="join-code" type="text" inputmode="text" maxlength="${CODE_LENGTH}" spellcheck="false" placeholder="${'·'.repeat(CODE_LENGTH)}" aria-label="${T.roomCode}" />
+              <button type="submit" class="btn" disabled>${T.join}</button>
+            </div>
+            <p class="home-join-note" hidden></p>
+          </form>
           <button type="button" class="home-profile" data-act="profile" aria-label="${T.changeCharacter}">
             <img alt="" /><span><small>${T.playingAs}</small><b></b></span><i>${T.change}</i>
           </button>
@@ -48,6 +62,22 @@ export class Menu {
     this.resumeBtn = this.el.querySelector('[data-act="resume"]')!;
     this.profileImg = this.el.querySelector('.home-profile img')!;
     this.profileName = this.el.querySelector('.home-profile b')!;
+    const form = this.el.querySelector<HTMLFormElement>('.home-join')!;
+    this.joinInput = form.querySelector('input')!;
+    this.joinButton = form.querySelector('button')!;
+    this.joinNote = form.querySelector('.home-join-note')!;
+    // Capitals only, and only the letters and digits codes are made of.
+    this.joinInput.addEventListener('input', () => {
+      const clean = [...this.joinInput.value.toUpperCase()].filter((c) => CODE_ALPHABET.includes(c)).join('').slice(0, CODE_LENGTH);
+      if (clean !== this.joinInput.value) this.joinInput.value = clean;
+      this.joinButton.disabled = clean.length !== CODE_LENGTH;
+      this.joinNote.hidden = true;
+    });
+    this.joinInput.addEventListener('keydown', (e) => e.stopPropagation()); // typing is not playing
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (this.joinInput.value.length === CODE_LENGTH) this.onJoin(this.joinInput.value);
+    });
     this.el.addEventListener('click', (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'singles' || act === 'doubles' || act === 'practice') this.start(act);
@@ -72,6 +102,18 @@ export class Menu {
 
   hide(): void {
     this.el.hidden = true;
+  }
+
+  /** Fills in a code (from a ?room= link) as if typed. */
+  setJoinCode(code: string): void {
+    this.joinInput.value = code;
+    this.joinInput.dispatchEvent(new Event('input'));
+  }
+
+  /** A short message under the code box, or nothing. */
+  showJoinNote(text: string | null): void {
+    this.joinNote.hidden = !text;
+    this.joinNote.textContent = text ?? '';
   }
 
   /** Who you play as, on the profile chip. */

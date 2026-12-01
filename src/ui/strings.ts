@@ -20,6 +20,10 @@ export const T = {
   doublesSub: '2 vs 2 with a partner',
 
   playingAs: 'Playing as',
+  joinRoom: 'Join a friend’s room',
+  roomCode: 'Room code',
+  join: 'Join',
+  joinSoon: (code: string) => `Room ${code}: joining a friend’s room by code arrives with online play, coming next.`,
   change: 'Change',
   changeCharacter: 'Change your name or character',
 
