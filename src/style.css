@@ -367,6 +367,7 @@ body {
 /* --- Menu and result cards ------------------------------------------------------ */
 
 .menu,
+.room,
 .result {
   position: fixed;
   inset: 0;
@@ -380,6 +381,7 @@ body {
 }
 
 .menu-card,
+.room-card,
 .result-card {
   width: min(460px, 100%);
   max-height: 100%;
@@ -1111,6 +1113,324 @@ body.touch-ui .btn kbd {
   }
 }
 
+/* --- Start menu: Singles / Doubles cards ------------------------------------------ */
+
+.menu-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 6px 0 4px;
+}
+
+.mode-card {
+  display: grid;
+  gap: 2px;
+  padding: 16px 10px 14px;
+  border: 4px solid var(--brown);
+  border-radius: 20px;
+  background: #ffd45a;
+  box-shadow: 0 5px 0 var(--brown);
+  font: inherit;
+  color: var(--brown);
+  cursor: pointer;
+}
+
+.mode-card + .mode-card {
+  background: #9fd3c7;
+}
+
+.mode-card b {
+  font-size: 24px;
+}
+
+.mode-card span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mode-card:active {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 var(--brown);
+}
+
+/* --- Room ----------------------------------------------------------------------------- */
+
+.room[hidden] {
+  display: none;
+}
+
+.room-card {
+  width: min(560px, 100%);
+  padding: 16px 18px 14px;
+  text-align: left;
+}
+
+.room-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.room-title {
+  flex: 1;
+  margin: 0;
+  font-size: 22px;
+  text-align: center;
+}
+
+.room-back {
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 12px;
+  background: rgba(110, 63, 38, 0.12);
+  font: 700 14px 'Fredoka', system-ui, sans-serif;
+  color: var(--brown);
+  cursor: pointer;
+}
+
+.room-code {
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 2px dashed rgba(110, 63, 38, 0.45);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.room-code b {
+  font-size: 16px;
+  letter-spacing: 2px;
+}
+
+.room-card > .chips {
+  justify-content: center;
+  margin: 10px 0 4px;
+}
+
+.room-teams {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.team h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  opacity: 0.7;
+  text-align: center;
+}
+
+.team.far h3 {
+  color: #b5432b;
+}
+
+.team.near h3 {
+  color: #2f7d74;
+}
+
+.seats {
+  display: grid;
+  gap: 6px;
+}
+
+.vs {
+  font-weight: 700;
+  font-size: 18px;
+  opacity: 0.6;
+}
+
+.seat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(110, 63, 38, 0.08);
+  min-width: 0;
+}
+
+.seat.mine {
+  background: #ffe9a8;
+  box-shadow: inset 0 0 0 2px #e0b04a;
+}
+
+.seat img {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: #f6e3c4;
+}
+
+.seat-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.seat-info b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+
+.seat-info small {
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--brown);
+  color: var(--cream);
+  vertical-align: 2px;
+}
+
+.seat-tag.you {
+  justify-self: start;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #e0b04a;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.seat-levels {
+  display: flex;
+  gap: 3px;
+}
+
+.seat-levels button {
+  padding: 1px 6px;
+  border: 2px solid rgba(110, 63, 38, 0.5);
+  border-radius: 999px;
+  background: transparent;
+  font: 700 11px 'Fredoka', system-ui, sans-serif;
+  color: var(--brown);
+  cursor: pointer;
+}
+
+.seat-levels button.on {
+  border-color: var(--brown);
+  background: var(--terracotta);
+  color: var(--cream);
+}
+
+.room-settings {
+  margin: 6px 0;
+  padding-top: 4px;
+  border-top: 2px dashed rgba(110, 63, 38, 0.2);
+}
+
+.room-settings .menu-row {
+  margin: 7px 0;
+}
+
+.room-you {
+  padding: 8px 0 4px;
+  border-top: 2px dashed rgba(110, 63, 38, 0.2);
+}
+
+.room-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 700;
+}
+
+.room-name input {
+  width: min(200px, 55%);
+  padding: 6px 12px;
+  border: 3px solid var(--brown);
+  border-radius: 999px;
+  background: #fffaf0;
+  font: 600 15px 'Fredoka', system-ui, sans-serif;
+  color: var(--brown);
+}
+
+.room-label {
+  display: block;
+  margin: 10px 0 6px;
+  font-weight: 700;
+}
+
+.people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 6px;
+}
+
+.person {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 4px 2px 3px;
+  border: 3px solid transparent;
+  border-radius: 14px;
+  background: rgba(110, 63, 38, 0.08);
+  font: 700 12px 'Fredoka', system-ui, sans-serif;
+  color: var(--brown);
+  cursor: pointer;
+}
+
+.person img {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+}
+
+.person.on {
+  border-color: var(--brown);
+  background: #ffd45a;
+}
+
+.room-card .menu-actions {
+  margin-top: 12px;
+}
+
+/* Start stays in reach while the card scrolls. */
+.room-card > .menu-actions {
+  position: sticky;
+  bottom: -14px;
+  margin-bottom: -14px;
+  padding: 10px 0 14px;
+  background: linear-gradient(rgba(246, 234, 211, 0), var(--cream) 30%);
+}
+
+@media (max-width: 640px) {
+  /* Clear the hamburger button in the corner. */
+  .room {
+    padding-top: calc(max(14px, env(safe-area-inset-top)) + 54px);
+  }
+  .room-title {
+    font-size: 17px;
+  }
+  /* Teams one above the other, so the level chips have room. */
+  .room-teams {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .vs {
+    justify-self: center;
+    font-size: 14px;
+  }
+  .seat-info {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    flex: 1;
+  }
+}
+
+.room-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  text-align: center;
+  opacity: 0.65;
+}
+
 /* --- Landscape phones and other short screens --------------------------------------- */
 
 @media (max-height: 500px) {
@@ -1225,11 +1545,82 @@ body.touch-ui .btn kbd {
     grid-area: controls;
     margin-top: 8px;
   }
-  .menu-card .menu-rows {
+  .menu-card .menu-modes {
     grid-area: rows;
+    margin: 0;
   }
   .menu-row {
     margin: 6px 0;
+  }
+  /* Keep clear of the hamburger button in the top-right corner. */
+  .room {
+    padding: 8px calc(max(14px, env(safe-area-inset-right)) + 50px) 8px 14px;
+  }
+  .room-card {
+    width: min(860px, 100%);
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-areas:
+      'head head'
+      'format you'
+      'teams you'
+      'settings you'
+      'settings actions';
+    column-gap: 18px;
+    align-content: start;
+    padding: 10px 14px;
+  }
+  .room-head {
+    grid-area: head;
+  }
+  .room-card > .chips {
+    grid-area: format;
+    margin: 4px 0 0;
+  }
+  .room-teams {
+    grid-area: teams;
+  }
+  .room-settings {
+    grid-area: settings;
+    border-top: 0;
+    margin: 0;
+  }
+  .room-settings .menu-row {
+    margin: 4px 0;
+  }
+  .room-you {
+    grid-area: you;
+    border-top: 0;
+    padding-top: 4px;
+  }
+  .room-card .menu-actions {
+    grid-area: actions;
+    margin-top: 6px;
+  }
+  .room-note {
+    display: none;
+  }
+  .seat-levels button {
+    padding: 0 4px;
+    font-size: 10px;
+  }
+  .seat {
+    padding: 4px;
+    gap: 6px;
+  }
+  .people {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .person img {
+    width: 40px;
+    height: 40px;
+  }
+  .seat img {
+    width: 36px;
+    height: 36px;
+  }
+  .room-title {
+    font-size: 18px;
   }
   .result-card {
     padding: 14px 18px;

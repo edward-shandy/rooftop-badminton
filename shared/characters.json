@@ -1,5 +1,5 @@
 {
-  "$comment": "Outfits for the Kenney Protagonists model. blender/build_skins.py writes one texture per entry in `skins` (painted from the base skin, or copied as is with `copy`). `styles` are the character looks the menu offers for A/B testing: who wears what, whether caps are worn, and whether the rig is given chibi proportions. Colours are sRGB hex; a null skin or hair keeps the base colour.",
+  "$comment": "Outfits for the Kenney Protagonists model. blender/build_skins.py writes one texture per entry in `skins` (painted from the base skin, or copied as is with `copy`). `styles` are the character looks the menu offers for A/B testing: who wears what, whether caps are worn, and whether the rig is given chibi proportions. Colours are sRGB hex; a null skin or hair keeps the base colour. `people` are the characters a player can pick in the room: their sporty kit (`skin`, a key of `skins`) and cap, and the original Kenney skin they wear in the Classic look (`classic`).",
   "skins": {
     "skaterMaleA": {
       "base": "skaterMaleA",
@@ -189,5 +189,77 @@
       "caps": true,
       "chibi": true
     }
-  }
+  },
+  "people": [
+    {
+      "id": "ace",
+      "name": "Ace",
+      "skin": "player",
+      "cap": "#c26a44",
+      "classic": "skaterMaleA"
+    },
+    {
+      "id": "mira",
+      "name": "Mira",
+      "skin": "cpu",
+      "cap": "#f1e6d2",
+      "classic": "skaterFemaleA"
+    },
+    {
+      "id": "theo",
+      "name": "Theo",
+      "skin": "fan0",
+      "cap": "#e0b04a",
+      "classic": "criminalMaleA"
+    },
+    {
+      "id": "lena",
+      "name": "Lena",
+      "skin": "fan1",
+      "cap": "#2f3e5a",
+      "classic": "cyborgFemaleA"
+    },
+    {
+      "id": "max",
+      "name": "Max",
+      "skin": "fan2",
+      "cap": "#3f8f86",
+      "classic": "skaterMaleA"
+    },
+    {
+      "id": "ivy",
+      "name": "Ivy",
+      "skin": "fan3",
+      "cap": "#a99bc9",
+      "classic": "skaterFemaleA"
+    },
+    {
+      "id": "kofi",
+      "name": "Kofi",
+      "skin": "fan4",
+      "cap": "#f1e6d2",
+      "classic": "criminalMaleA"
+    },
+    {
+      "id": "sora",
+      "name": "Sora",
+      "skin": "fan5",
+      "cap": "#c26a44",
+      "classic": "cyborgFemaleA"
+    },
+    {
+      "id": "rafa",
+      "name": "Rafa",
+      "skin": "fan6",
+      "cap": "#e6a0a8",
+      "classic": "skaterMaleA"
+    },
+    {
+      "id": "nia",
+      "name": "Nia",
+      "skin": "fan7",
+      "cap": "#8fb7cf",
+      "classic": "skaterFemaleA"
+    }
+  ]
 }

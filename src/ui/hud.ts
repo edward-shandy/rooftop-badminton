@@ -70,6 +70,11 @@ export class Hud {
     q('[data-act="menu"]').addEventListener('click', () => this.onMenu());
   }
 
+  /** The result card's second button: back to the room, or to the start menu. */
+  setMenuLabel(text: string): void {
+    this.result.querySelector('[data-act="menu"]')!.textContent = text;
+  }
+
   /** Switches between the practice and match layouts. */
   setMode(mode: Mode, level: Level): void {
     this.rallyPill.hidden = mode !== 'practice';

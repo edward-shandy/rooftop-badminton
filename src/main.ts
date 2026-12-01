@@ -7,7 +7,8 @@ import { Music } from './audio/music';
 import { isIn, type Side } from './game/court';
 import type { PlayerState } from './game/player';
 import { Ai, HUMAN_BIAS } from './game/ai';
-import { Game, type GameConfig, type GameEvent } from './game/game';
+import { Game, type Format, type GameConfig, type GameEvent } from './game/game';
+import { cleanName, createRoom, gameConfig, newCode, PEOPLE, setCharacter, setFormat, setLevel, setName, type Room, type SeatId } from './game/room';
 import type { PlayerInput } from './game/rally';
 import { SIM_DT } from './game/shuttle';
 import { Tutorial } from './game/tutorial';
@@ -17,7 +18,7 @@ import { Keyboard } from './input/keyboard';
 import { preventPageZoom, TouchControls } from './input/touch';
 import { AdaptiveResolution, resolutionLevels } from './render/adaptive';
 import { BroadcastCamera } from './render/camera';
-import { loadCharacterAsset, STYLE_NAMES, STYLES, type CharacterAsset, type SkinName, type StyleName } from './render/character';
+import { loadCharacterAsset, lookOf, STYLE_NAMES, type CharacterAsset, type StyleName } from './render/character';
 import { Crowd } from './render/crowd';
 import { Particles } from './render/particles';
 import { PlayerView } from './render/playerView';
@@ -25,12 +26,15 @@ import { Scoreboard } from './render/scoreboard';
 import { ShuttleView } from './render/shuttleView';
 import { createPost } from './render/post';
 import { createSky } from './render/sky';
+import { portraits } from './render/portraits';
 import { createStage, loadRooftop, SUN_DIRECTION } from './render/stage';
 import { Hud } from './ui/hud';
 import { Coach } from './ui/coach';
 import { Menu } from './ui/menu';
 import { PerfMeter } from './ui/perfMeter';
+import { loadPrefs, savePrefs } from './ui/prefs';
 import { QuickMenu } from './ui/quickMenu';
+import { RoomScreen, type RoomEdit } from './ui/roomScreen';
 import { T } from './ui/strings';
 import { Zoom } from './ui/zoom';
 
@@ -61,6 +65,12 @@ let post = createPost(renderer, scene, view.camera, 'high');
 const keyboard = new Keyboard();
 const hud = new Hud(hudRoot);
 const menu = new Menu(hudRoot);
+/** What the player last picked: format, level, match length, look, name and character. */
+const prefs = loadPrefs();
+menu.lastFormat = prefs.format;
+/** The room between the start menu and a match (seats, settings, characters). */
+const roomScreen = new RoomScreen(hudRoot);
+let room: Room | null = null;
 /** The hamburger menu: sound, music, graphics, zoom, and pause/restart/quit in a game. */
 const quick = new QuickMenu(hudRoot);
 quick.showZoom(zoom.get());
@@ -226,6 +236,8 @@ function hideDoubles(): void {
 }
 
 function startGame(config: GameConfig): void {
+  hud.setMenuLabel(config.mode === 'match' && room ? T.backToRoom : T.backToMenu);
+  ensureCast();
   tutorial = null;
   afterTutorial = null;
   coach.hide();
@@ -262,10 +274,13 @@ Object.assign(window, {
   },
 });
 
-menu.onStart = (config) => (tutorialDone() || demo ? startGame(config) : startTutorial(config));
+const practiceConfig = (): GameConfig => ({ mode: 'practice', level: prefs.level, match: { pointsToWin: prefs.points, bestOf: prefs.bestOf } });
+/** Starts a game, with the tutorial first if it has never been played. */
+const play = (config: GameConfig) => (tutorialDone() || demo ? startGame(config) : startTutorial(config));
 quick.onHowTo = () => {
-  const next = afterTutorial ?? (game && lastConfig ? lastConfig : menu.config('match'));
+  const next = afterTutorial ?? (game && lastConfig ? lastConfig : room ? gameConfig(room) : practiceConfig());
   menu.hide();
+  roomScreen.hide();
   startTutorial(next);
 };
 menu.onResume = () => {
@@ -280,36 +295,36 @@ quick.onRestart = () => {
   if (tutorial && afterTutorial) startTutorial(afterTutorial);
   else if (lastConfig) startGame(lastConfig);
 };
-quick.onQuit = () => {
+/** Leaves a game: back to the room it came from, or to the start menu. */
+function leaveGame(): void {
+  const fromRoom = lastConfig?.mode === 'match' && room !== null;
   game = null;
   hideDoubles();
   tutorial = null;
   coach.hide();
   paused = false;
-  menu.show(false);
-};
+  if (fromRoom) showRoom();
+  else menu.show(false);
+}
+quick.onQuit = leaveGame;
 hud.onAgain = () => {
   (document.activeElement as HTMLElement | null)?.blur();
   if (lastConfig) startGame(lastConfig);
 };
-hud.onMenu = () => {
-  game = null;
-  hideDoubles();
-  tutorial = null;
-  coach.hide();
-  menu.show(false);
-};
+hud.onMenu = leaveGame;
 
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyM') setSound(!audio.isEnabled('sound'));
   if (e.code === 'Escape') {
     if (quick.open) quick.setOpen(false);
+    else if (roomScreen.visible) roomScreen.onBack();
     else if (game && game.state !== 'over' && !menu.visible) quick.setOpen(true);
   } else if (e.code === 'Enter') {
     if (coach.finished && !quick.open) coach.onPlay();
     else if (hud.resultVisible) hud.onAgain();
-    else if (menu.visible) menu.start('match');
+    else if (roomScreen.visible && !roomScreen.typing) roomScreen.onStart();
+    else if (menu.visible) menu.start();
   }
 });
 
@@ -317,7 +332,7 @@ addEventListener('keydown', (e) => {
 // the sound until the player comes back.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    if (game && game.state !== 'over' && !menu.visible && !demo) quick.setOpen(true);
+    if (game && game.state !== 'over' && !menu.visible && !roomScreen.visible && !demo) quick.setOpen(true);
     void audio.ctx?.suspend();
   } else void audio.ctx?.resume();
 });
@@ -341,20 +356,40 @@ resize();
 
 const [, characters] = await Promise.all([loadRooftop(scene, renderer), loadCharacterAsset()]);
 let crowd!: Crowd;
-/** Builds (or rebuilds) both players and the crowd in a character style. */
-function dressCast(asset: CharacterAsset, style: StyleName): void {
+/** Who plays each seat: the room's picks, or (without a room) you and a few defaults. */
+function castOf(): Record<SeatId, string> {
+  const mine = room?.seats.find((x) => x.human)?.character ?? prefs.character;
+  const others = PEOPLE.map((p) => p.id).filter((id) => id !== mine);
+  const cast: Record<SeatId, string> = { near0: mine, near1: others[2], far0: others[0], far1: others[1] };
+  for (const seat of room?.seats ?? []) cast[seat.id] = seat.character;
+  return cast;
+}
+
+/** ?style=classic|sporty|chibi overrides the saved look (handy for A/B links). */
+const styleParam = params.get('style') as StyleName | null;
+let style: StyleName = styleParam && STYLE_NAMES.includes(styleParam) ? styleParam : prefs.style;
+let castKey = '';
+let crowdStyle: StyleName | null = null;
+
+/** Builds the four players (and, for a new look, the crowd) unless they are already right. */
+function ensureCast(): void {
+  const cast = castOf();
+  const key = `${style}|${JSON.stringify(cast)}`;
+  if (key === castKey) return;
+  castKey = key;
+  dressCast(characters, style, cast);
+}
+
+function dressCast(asset: CharacterAsset, look: StyleName, cast: Record<SeatId, string>): void {
   for (const v of [nearView, farView, nearMate, farMate]) v?.dispose();
-  crowd?.dispose();
-  const look = STYLES[style];
-  nearView = new PlayerView('near', asset, look.player.skin as SkinName, look.player.cap, look.chibi);
-  farView = new PlayerView('far', asset, look.cpu.skin as SkinName, look.cpu.cap, look.chibi);
-  // Partners wear their team's kit with a different cap; the classic look has no kits, so
-  // they are two other characters.
-  const mate = look.caps
-    ? { near: [look.player.skin, '#3f8f86'], far: [look.cpu.skin, '#e0b04a'] }
-    : { near: ['criminalMaleA', null], far: ['cyborgFemaleA', null] };
-  nearMate = new PlayerView('near', asset, mate.near[0] as SkinName, mate.near[1], look.chibi);
-  farMate = new PlayerView('far', asset, mate.far[0] as SkinName, mate.far[1], look.chibi);
+  const make = (side: Side, seat: SeatId) => {
+    const l = lookOf(cast[seat], look);
+    return new PlayerView(side, asset, l.skin, l.cap, l.chibi);
+  };
+  nearView = make('near', 'near0');
+  farView = make('far', 'far0');
+  nearMate = make('near', 'near1');
+  farMate = make('far', 'far1');
   for (const v of [nearView, farView, nearMate, farMate]) {
     scene.add(v.root);
     v.attach(scene);
@@ -362,13 +397,69 @@ function dressCast(asset: CharacterAsset, style: StyleName): void {
   const doubles = !!game?.rally.doubles;
   nearMate.setVisible(doubles);
   farMate.setVisible(doubles);
-  crowd = new Crowd(asset, style);
-  scene.add(crowd.root);
+  if (crowdStyle !== look) {
+    crowd?.dispose();
+    crowd = new Crowd(asset, look);
+    scene.add(crowd.root);
+    crowdStyle = look;
+  }
 }
-/** ?style=classic|sporty|chibi overrides the menu choice (handy for A/B links). */
-const styleParam = params.get('style') as StyleName | null;
-dressCast(characters, styleParam && STYLE_NAMES.includes(styleParam) ? styleParam : menu.style);
-menu.onStyle = (style) => dressCast(characters, style);
+ensureCast();
+
+const pictures = () => portraits(characters, style, PEOPLE.map((p) => p.id));
+
+function showRoom(): void {
+  menu.hide();
+  roomScreen.show(room!, style, pictures());
+  ensureCast();
+}
+
+/** Opens the room for a format: a new one the first time, the same code after that. */
+function openRoom(format: Format): void {
+  prefs.format = format;
+  savePrefs(prefs);
+  if (!room) {
+    room = createRoom(newCode(), format, { name: prefs.name, character: prefs.character }, prefs.level);
+    room.pointsToWin = prefs.points;
+    room.bestOf = prefs.bestOf;
+  } else setFormat(room, format);
+  showRoom();
+}
+
+roomScreen.onEdit = (edit: RoomEdit) => {
+  const r = room!;
+  if (edit.kind === 'format') {
+    setFormat(r, edit.format);
+    prefs.format = menu.lastFormat = edit.format;
+  } else if (edit.kind === 'level') {
+    setLevel(r, edit.seat, edit.level);
+    if (edit.seat === 'far0') prefs.level = edit.level;
+  } else if (edit.kind === 'points') prefs.points = r.pointsToWin = edit.points;
+  else if (edit.kind === 'bestOf') prefs.bestOf = r.bestOf = edit.bestOf;
+  else if (edit.kind === 'style') prefs.style = style = edit.style;
+  else if (edit.kind === 'name') {
+    setName(r, 'near0', edit.name);
+    prefs.name = cleanName(edit.name);
+  } else if (edit.kind === 'character') {
+    setCharacter(r, 'near0', edit.character);
+    prefs.character = edit.character;
+  }
+  savePrefs(prefs);
+  // The name box redraws itself as you type; everything else redraws from the room.
+  roomScreen.update(r, style, pictures());
+  ensureCast();
+};
+roomScreen.onStart = () => {
+  roomScreen.hide();
+  play(gameConfig(room!));
+};
+roomScreen.onBack = () => {
+  roomScreen.hide();
+  menu.show(false);
+};
+menu.onRoom = openRoom;
+menu.onPractice = () => play(practiceConfig());
+
 const scoreboard = new Scoreboard();
 scene.add(scoreboard.root);
 // Stand them in their halves for the menu backdrop.
@@ -591,7 +682,7 @@ renderer.setAnimationLoop(() => {
   scoreboard.update(dt);
   ambience.update();
   music.update();
-  touch.setVisible(!!g && !paused && !menu.visible && !hud.resultVisible && g.state !== 'over');
+  touch.setVisible(!!g && !paused && !menu.visible && !roomScreen.visible && !hud.resultVisible && g.state !== 'over');
   quick.setInGame(!!g && g.state !== 'over');
   hud.update(dt);
   (sky.material as THREE.ShaderMaterial).uniforms.uTime.value += dt;

@@ -19,6 +19,8 @@ export interface GameConfig {
   match: MatchConfig;
   /** Singles when left out. Practice is always singles. */
   format?: Format;
+  /** Level of each computer seat (near1, far0, far1); `level` for any not listed. */
+  seatLevels?: Partial<Record<'near1' | 'far0' | 'far1', Level>>;
 }
 
 export const DEFAULT_GAME: GameConfig = { mode: 'match', level: 'normal', match: DEFAULT_MATCH };
@@ -53,11 +55,16 @@ export class Game {
     this.config = config;
     const doubles = config.mode === 'match' && config.format === 'doubles';
     this.rally = new Rally(seed, doubles ? 2 : 1);
-    const level = config.mode === 'practice' ? 'practice' : config.level;
-    this.farAis = doubles ? [0, 1].map((slot) => new Ai('far', level, seed * 31 + 7 + slot * 101, slot)) : [new Ai('far', level, seed * 31 + 7)];
+    const practice = config.mode === 'practice';
+    const levelOf = (seat: 'near1' | 'far0' | 'far1'): AiLevel => (practice ? 'practice' : (config.seatLevels?.[seat] ?? config.level));
+    this.farAis = doubles
+      ? [0, 1].map((slot) => new Ai('far', levelOf(slot ? 'far1' : 'far0'), seed * 31 + 7 + slot * 101, slot))
+      : [new Ai('far', levelOf('far0'), seed * 31 + 7)];
     this.ai = this.farAis[0];
-    // The partner plays a level up from the opponents' so a beginner is carried a little.
-    this.partner = doubles ? new Ai('near', config.level === 'easy' ? 'normal' : config.level, seed * 17 + 3, 1, HUMAN_BIAS) : null;
+    // Without a level of its own, the partner plays a level up from Easy opponents so a
+    // beginner is carried a little.
+    const partnerLevel = config.seatLevels?.near1 ?? (config.level === 'easy' ? 'normal' : config.level);
+    this.partner = doubles ? new Ai('near', partnerLevel, seed * 17 + 3, 1, HUMAN_BIAS) : null;
     this.match = config.mode === 'match' ? new Match(config.match, 'near', doubles) : null;
     this.rally.drain();
     this.startPoint();

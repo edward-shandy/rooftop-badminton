@@ -15,6 +15,19 @@ export type StyleName = keyof typeof characters.styles;
 export const STYLES = characters.styles;
 export const STYLE_NAMES = Object.keys(characters.styles) as StyleName[];
 
+/** How a pickable character (shared/characters.json `people`) looks in a style. */
+export interface Look {
+  skin: SkinName;
+  cap: string | null;
+  chibi: boolean;
+}
+
+export function lookOf(person: string, style: StyleName): Look {
+  const p = characters.people.find((x) => x.id === person) ?? characters.people[0];
+  const st = STYLES[style];
+  return st.caps ? { skin: p.skin as SkinName, cap: p.cap, chibi: st.chibi } : { skin: p.classic as SkinName, cap: null, chibi: st.chibi };
+}
+
 /**
  * Chibi proportions, as bone scales on top of the clips: a big head on a short body with
  * stubby arms and legs. The rig and every animation stay the same.
