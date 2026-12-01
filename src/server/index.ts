@@ -30,6 +30,8 @@ interface Saved {
   owners: Partial<Record<SeatId, string>>;
 }
 
+/** Online, a person who has not served after this many seconds serves on their own. */
+const AUTO_SERVE = 8;
 /** Most simulation steps one server tick may catch up. */
 const MAX_CATCH_UP = 30;
 /** The result screen gets this long before the room is back to waiting. */
@@ -200,7 +202,7 @@ export class RoomHost extends DurableObject<Env> {
   private startMatch(): void {
     const room = this.room!;
     if (room.playing) return;
-    const config = gameConfig(room);
+    const config = { ...gameConfig(room), autoServe: AUTO_SERVE };
     this.match = new MatchHost(config, (Math.random() * 0xffff) | 1);
     this.matchStart = Date.now();
     room.playing = true;

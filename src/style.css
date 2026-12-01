@@ -201,6 +201,13 @@ body {
   white-space: nowrap;
 }
 
+.serve-hint .auto {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.85em;
+  opacity: 0.85;
+}
+
 .serve-hint[hidden],
 .pop[hidden],
 .banner[hidden],

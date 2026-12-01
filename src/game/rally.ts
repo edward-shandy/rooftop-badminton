@@ -56,8 +56,10 @@ export interface TimingGuide {
   /** Where the racket would meet the shuttle. */
   at: Vec3;
   quality: Quality;
-  /** The button that meets it best there. */
+  /** The button that meets it best there (either still hits; this one is a little cleaner). */
   button: Button;
+  /** High enough there for a jump smash, which the smash button would play. */
+  smash: boolean;
 }
 
 export interface Swing {
@@ -372,7 +374,7 @@ export class Rally {
       const d = Math.min(power, soft);
       if (d < bestDist) {
         bestDist = d;
-        best = { in: t, at: copy3(pos), quality: gradeContact(d) ?? 'weak', button: power <= soft ? 'power' : 'soft' };
+        best = { in: t, at: copy3(pos), quality: gradeContact(d) ?? 'weak', button: power <= soft ? 'power' : 'soft', smash: jump };
       }
     }
     return best && gradeContact(bestDist) ? best : null;

@@ -66,3 +66,19 @@ describe('Seats people play', () => {
     expect([...g.humans]).toEqual(['near0']);
   });
 });
+
+describe('Online serving', () => {
+  it('serves for a person who has not served in time, and only online', () => {
+    const idle = { move: { x: 0, forward: 0, run: false }, presses: [] };
+    const online = new Game({ mode: 'match', level: 'normal', match: { pointsToWin: 11, bestOf: 1 }, autoServe: 2 }, 4);
+    const offline = new Game({ mode: 'match', level: 'normal', match: { pointsToWin: 11, bestOf: 1 } }, 4);
+    expect(online.autoServeIn).toBe(2);
+    expect(offline.autoServeIn).toBeNull();
+    for (let i = 0; i < 2.5 / SIM_DT; i++) {
+      online.step(SIM_DT, idle);
+      offline.step(SIM_DT, idle);
+    }
+    expect(online.rally.phase).toBe('play');
+    expect(offline.rally.phase).toBe('serve');
+  });
+});

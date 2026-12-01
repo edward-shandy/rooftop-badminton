@@ -14,6 +14,23 @@ const CID_KEY = 'rooftop-badminton:cid';
 const ROOM_KEY = 'rooftop-badminton:room';
 const PING_EVERY = 1000;
 
+/**
+ * `?lag=200` adds about that much round trip (with a fifth of it as jitter) to every
+ * message, to try online play on a slow network from a fast one.
+ */
+const LAG = Math.max(0, Math.min(1000, Number(new URLSearchParams(location.search).get('lag')) || 0));
+
+/** Delivers callbacks after half the simulated lag each way, never out of order. */
+function delayer(): (fn: () => void) => void {
+  let last = 0;
+  return (fn) => {
+    if (!LAG) return fn();
+    const at = Math.max(last, performance.now() + LAG / 2 + (Math.random() - 0.5) * LAG * 0.2);
+    last = at;
+    setTimeout(fn, at - performance.now());
+  };
+}
+
 /** This tab's id: the same across reloads of the tab, different in another tab. */
 function remember(code: string | null): void {
   try {
@@ -54,6 +71,8 @@ export class Online {
   private retry: ReturnType<typeof setTimeout> | null = null;
   private pinger: ReturnType<typeof setInterval> | null = null;
   private readonly cid = tabId();
+  private readonly outgoing = delayer();
+  private readonly incoming = delayer();
   /** Round-trip time to the server, ms (smoothed). */
   rtt = 0;
   room: Room | null = null;
@@ -105,7 +124,12 @@ export class Online {
   }
 
   send(message: ClientMessage): void {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+    const socket = this.socket;
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    const text = JSON.stringify(message);
+    this.outgoing(() => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(text);
+    });
   }
 
   private open(mode: 'create' | 'join'): void {
@@ -118,39 +142,44 @@ export class Online {
       this.ping();
       this.pinger ??= setInterval(() => this.ping(), PING_EVERY);
     };
-    socket.onmessage = (e) => {
-      let m: ServerMessage;
-      try {
-        m = JSON.parse(e.data as string) as ServerMessage;
-      } catch {
-        return;
-      }
-      if (m.type === 'pong') {
-        const sample = performance.now() - m.t;
-        this.rtt = this.rtt ? this.rtt * 0.8 + sample * 0.2 : sample;
-      } else if (m.type === 'room') {
-        this.seated = true;
-        this.droppedAt = 0;
-        remember(m.room.code);
-        this.room = m.room;
-        this.you = m.you;
-        this.setStatus('open');
-        this.onRoom(m.room, m.you);
-      } else if (m.type === 'missing' || m.type === 'full' || m.type === 'taken' || m.type === 'replaced') {
-        this.giveUp(m.type);
-      } else this.onMessage(m);
-    };
-    socket.onclose = () => {
-      if (this.socket !== socket) return;
-      this.socket = null;
-      if (!this.hello) return;
-      if (!this.seated) return this.giveUp('unreachable');
-      // Dropped: try again until the server would have given the seat away.
-      this.droppedAt ||= performance.now();
-      if (performance.now() - this.droppedAt > RESUME_GRACE_MS) return this.giveUp('lost');
-      this.setStatus('connecting');
-      this.retry = setTimeout(() => this.open('join'), 800);
-    };
+    socket.onmessage = (e) => this.incoming(() => this.socket === socket && this.receive(e));
+    // The close waits behind messages still on their (simulated) way.
+    socket.onclose = () => this.incoming(() => this.closed(socket));
+  }
+
+  private receive(e: MessageEvent): void {
+    let m: ServerMessage;
+    try {
+      m = JSON.parse(e.data as string) as ServerMessage;
+    } catch {
+      return;
+    }
+    if (m.type === 'pong') {
+      const sample = performance.now() - m.t;
+      this.rtt = this.rtt ? this.rtt * 0.8 + sample * 0.2 : sample;
+    } else if (m.type === 'room') {
+      this.seated = true;
+      this.droppedAt = 0;
+      remember(m.room.code);
+      this.room = m.room;
+      this.you = m.you;
+      this.setStatus('open');
+      this.onRoom(m.room, m.you);
+    } else if (m.type === 'missing' || m.type === 'full' || m.type === 'taken' || m.type === 'replaced') {
+      this.giveUp(m.type);
+    } else this.onMessage(m);
+  }
+
+  private closed(socket: WebSocket): void {
+    if (this.socket !== socket) return;
+    this.socket = null;
+    if (!this.hello) return;
+    if (!this.seated) return this.giveUp('unreachable');
+    // Dropped: try again until the server would have given the seat away.
+    this.droppedAt ||= performance.now();
+    if (performance.now() - this.droppedAt > RESUME_GRACE_MS) return this.giveUp('lost');
+    this.setStatus('connecting');
+    this.retry = setTimeout(() => this.open('join'), 800);
   }
 
   private setStatus(status: 'connecting' | 'open'): void {

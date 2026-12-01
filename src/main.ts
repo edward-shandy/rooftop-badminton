@@ -305,6 +305,10 @@ Object.assign(window, {
     get game() {
       return game;
     },
+    get net() {
+      return net;
+    },
+    online,
     view,
     scene,
     renderer,
@@ -474,7 +478,8 @@ function rivalNames(): string | null {
   const people = lastConfig?.humans ?? [];
   if (!net || !room) return null;
   const them = room.seats.filter((s) => s.side !== mySide());
-  if (!them.some((s) => people.includes(s.id))) return null;
+  // People who are still here and play in this match (a seat given to the computer is not).
+  if (!them.some((s) => s.human && people.includes(s.id))) return null;
   return them.map((s) => s.name || T.namePlaceholder).join(' & ');
 }
 
@@ -528,6 +533,10 @@ online.onRoom = (r, you) => {
     roomScreen.setStatus('online');
     roomScreen.show(r, pictures(), you);
   } else if (roomScreen.visible) roomScreen.update(r, pictures(), you);
+  // The server has no match running (it restarted, or the match was ended while we were
+  // away): an online match still on screen is over, back to the room.
+  if (net && !r.playing && game && game.state !== 'over' && !hud.resultVisible) leaveGame();
+  else if (net) hud.setRivals(rivalNames());
   ensureCast();
 };
 online.onStatus = (status) => {
@@ -576,7 +585,10 @@ online.onMessage = (m: ServerMessage) => {
     net.receive(m);
     serverClock = { tick: m.tick, at: performance.now() };
     // The server's word on everything but your own hits, which were shown as you made them.
-    let events = m.events.map((e) => e.event).filter((e) => !((e.type === 'hit' || e.type === 'whiff') && isMe(e.side, e.slot)));
+    let events = m.events
+      .filter(({ tick, event: e }) => !((e.type === 'hit' || e.type === 'whiff') && isMe(e.side, e.slot) && shownMine.has(`${e.type}@${tick}`)))
+      .map((e) => e.event);
+    for (const key of shownMine) if (Number(key.split('@')[1]) < m.tick - 240) shownMine.delete(key);
     // A tab in the background draws nothing: keep only what it must show on coming back,
     // not a burst of every hit sound since.
     if (performance.now() - lastFrameAt > 500) events = events.filter((e) => e.type === 'matchOver');
@@ -661,6 +673,7 @@ function startOnline(m: Extract<ServerMessage, { type: 'start' }>): void {
   net = new Predictor(m.config, m.seed, mySeat, m.tick, m.snap);
   serverClock = { tick: m.tick, at: performance.now() };
   pendingServerEvents.length = 0;
+  shownMine.clear();
   outbox.length = 0;
   lastSent = null;
   menu.hide();
@@ -745,8 +758,18 @@ function stepOnline(n: Predictor, input: PlayerInput): GameEvent[] {
     lastSent = w;
   }
   // Only your own hits and misses show at once; the server tells about everything else.
-  return n.advance(input).filter((e) => (e.type === 'hit' || e.type === 'whiff') && isMe(e.side, e.slot));
+  const tick = n.tick;
+  const mine = n.advance(input).filter((e) => (e.type === 'hit' || e.type === 'whiff') && isMe(e.side, e.slot));
+  for (const e of mine) shownMine.add(`${e.type}@${tick}`);
+  return mine;
 }
+
+/**
+ * Your own hits and misses already shown, by tick, so the server's word on them is not
+ * shown twice. One the browser got wrong (the server saw a hit where it predicted a miss,
+ * say) still shows when the server's word arrives.
+ */
+const shownMine = new Set<string>();
 
 /** Runs the online match up to where it should be; returns what happened. */
 function runOnline(n: Predictor, dt: number): GameEvent[] {
@@ -852,7 +875,7 @@ function showRing(guide: ReturnType<Rally['timingGuide']>): void {
   }
   const at = shown3(guide.at);
   _ring.set(at.x, at.y, at.z).project(view.camera);
-  coach.ring({ x: ((_ring.x + 1) / 2) * innerWidth, y: ((1 - _ring.y) / 2) * innerHeight }, guide.in, guide.quality, guide.button);
+  coach.ring({ x: ((_ring.x + 1) / 2) * innerWidth, y: ((1 - _ring.y) / 2) * innerHeight }, guide.in, guide.quality, guide.smash);
 }
 
 /**
@@ -865,7 +888,6 @@ function updateTutorial(g: Game, events: GameEvent[], dt: number): void {
   if (!t) {
     const r = g.rally;
     const on = quick.settings.ring && !paused && !demo && g.state !== 'over' && !r.swing(mySide(), mySlot());
-    coach.setTouch(touch.active);
     showRing(on ? r.timingGuide(mySide(), 1, mySlot()) : null);
     return;
   }
@@ -1079,7 +1101,7 @@ renderer.setAnimationLoop(() => {
     lastBoard = boardKey;
     if (m) hud.setScore(m, r.phase === 'serve');
     else hud.setRally(r.hits, r.best);
-    hud.showServeHint(!paused && !demo && r.phase === 'serve' && isMe(r.server, r.serverSlot) && g.state === 'playing' && tutorial?.step !== 'serve' && tutorial?.step !== 'move');
+    hud.showServeHint(!paused && !demo && r.phase === 'serve' && isMe(r.server, r.serverSlot) && g.state === 'playing' && tutorial?.step !== 'serve' && tutorial?.step !== 'move', g.autoServeIn);
     if (orbit) orbit.update();
     else view.update(me.x, me.z, dt);
   } else {

@@ -32,6 +32,11 @@ export interface GameConfig {
   seatLevels?: Partial<Record<SeatId, Level>>;
   /** Seats people play; the computer plays the rest. ['near0'] when left out. */
   humans?: SeatId[];
+  /**
+   * Online: a person who has not served after this many seconds serves high on their own,
+   * so one idle player cannot hold up everyone. Offline there is no limit.
+   */
+  autoServe?: number;
 }
 
 export const DEFAULT_GAME: GameConfig = { mode: 'match', level: 'normal', match: DEFAULT_MATCH };
@@ -54,6 +59,8 @@ export interface GameSnap {
   newGame: boolean;
   rally: RallySnap;
   match: MatchSnap | null;
+  /** Seconds the current serve has been waiting. */
+  serveWait: number;
 }
 
 /** Pauses after a point, after a game, and before the result screen, seconds. */
@@ -77,6 +84,8 @@ export class Game {
   private timer = 0;
   private events: GameEvent[] = [];
   private newGame = false;
+  /** Seconds the current serve has waited (see `GameConfig.autoServe`). */
+  serveWait = 0;
 
   constructor(config: GameConfig = DEFAULT_GAME, seed = 1) {
     this.config = config;
@@ -146,7 +155,8 @@ export class Game {
    */
   step(dt: number, input: PlayerInput | Inputs): void {
     if (this.state === 'over') return;
-    const inputs: Inputs = 'move' in input ? { near0: input as PlayerInput } : input;
+    const inputs: Inputs = 'move' in input ? { near0: input as PlayerInput } : { ...input };
+    this.autoServe(inputs, dt);
     const team = (side: Side) =>
       this.seats
         .filter((seat) => sideOfSeat(seat) === side)
@@ -175,8 +185,37 @@ export class Game {
     }
   }
 
+  /** Seconds until the server is served for automatically, or null when it will not be. */
+  get autoServeIn(): number | null {
+    const r = this.rally;
+    const limit = this.config.autoServe;
+    if (!limit || r.phase !== 'serve' || this.state !== 'playing' || !this.humans.has(seatOf(r.server, r.serverSlot))) return null;
+    return Math.max(0, limit - this.serveWait);
+  }
+
+  private autoServe(inputs: Inputs, dt: number): void {
+    const r = this.rally;
+    if (r.phase !== 'serve' || this.state !== 'playing') {
+      this.serveWait = 0;
+      return;
+    }
+    this.serveWait += dt;
+    const left = this.autoServeIn;
+    if (left === null || left > 0) return;
+    const seat = seatOf(r.server, r.serverSlot);
+    const input = inputs[seat] ?? IDLE;
+    inputs[seat] = { ...input, presses: [...input.presses, 'power'] };
+  }
+
   snapshot(): GameSnap {
-    return { state: this.state, timer: this.timer, newGame: this.newGame, rally: this.rally.snapshot(), match: this.match?.snapshot() ?? null };
+    return {
+      state: this.state,
+      timer: this.timer,
+      newGame: this.newGame,
+      rally: this.rally.snapshot(),
+      match: this.match?.snapshot() ?? null,
+      serveWait: this.serveWait,
+    };
   }
 
   /** Takes on a snapshot of a game with the same config; pending events are dropped. */
@@ -184,6 +223,7 @@ export class Game {
     this.state = s.state;
     this.timer = s.timer;
     this.newGame = s.newGame;
+    this.serveWait = s.serveWait ?? 0;
     this.rally.restore(s.rally);
     if (this.match && s.match) this.match.restore(s.match);
     this.events = [];

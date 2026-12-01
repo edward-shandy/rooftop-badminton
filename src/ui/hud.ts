@@ -43,7 +43,7 @@ export class Hud {
        <div class="score-tag" hidden></div>
        <div class="pop" hidden></div>
        <div class="banner" hidden><span class="big"></span><span class="sub"></span></div>
-       <div class="serve-hint" hidden>${T.serveHint}</div>
+       <div class="serve-hint" hidden><span class="how">${T.serveHint}</span><span class="auto" hidden></span></div>
        <div class="result" hidden>
          <div class="result-card">
            <h2></h2><p class="games-line"></p><p class="stats-line"></p>
@@ -88,7 +88,10 @@ export class Hud {
    */
   setRivals(names: string | null): void {
     this.them = names ? T.rivalsWord : T.cpu;
-    this.scorePill.querySelector('.them')!.textContent = names ?? T.cpu;
+    // The badge is small: 'Rivals' against people (their names in the tooltip), like 'You'.
+    const badge = this.scorePill.querySelector<HTMLElement>('.them')!;
+    badge.textContent = names ? T.rivalsWord : T.cpu;
+    badge.title = names ?? '';
     this.cpuLevel.style.display = names === null ? '' : 'none';
   }
 
@@ -141,12 +144,16 @@ export class Hud {
 
   /** Switches the serve hint to name the on-screen buttons. */
   setTouch(): void {
-    this.hint.innerHTML = T.serveHintTouch;
+    this.hint.querySelector('.how')!.innerHTML = T.serveHintTouch;
   }
 
-  showServeHint(show: boolean): void {
-    if (this.hint.hidden === !show) return;
-    this.hint.hidden = !show;
+  /** `autoIn`: online, seconds left before the serve goes by itself (shown for the last few). */
+  showServeHint(show: boolean, autoIn: number | null = null): void {
+    if (this.hint.hidden !== !show) this.hint.hidden = !show;
+    const auto = this.hint.querySelector<HTMLElement>('.auto')!;
+    const text = show && autoIn !== null && autoIn <= 3 ? T.autoServe(Math.ceil(autoIn)) : '';
+    if (auto.textContent !== text) auto.textContent = text;
+    auto.hidden = !text;
   }
 
   /** Big bouncy call-out over the net for the player's notable hits. */

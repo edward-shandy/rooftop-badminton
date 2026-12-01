@@ -32,6 +32,8 @@ export class Predictor {
   private others: Inputs = {};
   /** Drawing offsets still easing out after a correction. */
   private readonly offsets = new Map<string, { x: number; y: number; z: number }>();
+  /** For checking how well prediction holds up: replays, ticks replayed, and correction sizes in metres. */
+  readonly stats = { states: 0, replayed: 0, maxReplay: 0, mine: 0, maxMine: 0, shuttle: 0, maxShuttle: 0 };
 
   constructor(
     config: GameConfig,
@@ -69,6 +71,10 @@ export class Predictor {
       this.offsets.clear();
       return;
     }
+    this.stats.states++;
+    const replay = this.tick - m.tick;
+    this.stats.replayed += replay;
+    this.stats.maxReplay = Math.max(this.stats.maxReplay, replay);
     const before = this.drawn();
     this.game.restore(m.snap);
     // Presses the server has not had yet will land on its next tick: replay them there.
@@ -89,6 +95,14 @@ export class Predictor {
         continue;
       }
       const d = { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+      const size = Math.hypot(d.x, d.y, d.z);
+      if (key === 'shuttle' && size > 0.05) {
+        this.stats.shuttle++;
+        this.stats.maxShuttle = Math.max(this.stats.maxShuttle, size);
+      } else if (key === this.me && size > 0.05) {
+        this.stats.mine++;
+        this.stats.maxMine = Math.max(this.stats.maxMine, size);
+      }
       const limit = key === 'shuttle' ? SNAP_SHUTTLE : SNAP_PLAYER;
       const o = this.offsets.get(key) ?? { x: 0, y: 0, z: 0 };
       const next = { x: o.x + d.x, y: o.y + d.y, z: o.z + d.z };

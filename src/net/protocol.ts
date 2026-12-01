@@ -68,6 +68,8 @@ export type ServerMessage =
       events: TickEvent[];
       /** The latest input tick the server has had from each person. */
       acks: Partial<Record<SeatId, number>>;
+      /** How many inputs from each person arrived after their tick was played (late). */
+      late: Partial<Record<SeatId, number>>;
     }
   /** The match is over or was abandoned: back to the room. */
   | { type: 'end' }

@@ -74,6 +74,8 @@ export const T = {
   vibration: 'Vibration',
   showFps: 'Show FPS',
   timingRing: 'Timing ring',
+  /** On the timing ring when the shuttle is high enough to smash. */
+  smashChance: 'Smash!',
   fullscreen: 'Fullscreen',
   exitFullscreen: 'Exit fullscreen',
   install: 'Install as app',
@@ -103,6 +105,7 @@ export const T = {
   hintSmash: 'Smash',
   hintDrop: 'Drop',
   serveHint: `${kbd(KEYS.smash)} high serve &nbsp;·&nbsp; ${kbd(KEYS.drop)} short serve`,
+  autoServe: (s: number) => `Serving by itself in ${s}…`,
   serveHintTouch: `Tap ${kbd('SMASH')} to serve high, ${kbd('DROP')} to serve short`,
 
   // Score and rally
@@ -168,14 +171,15 @@ export const T = {
     },
     perfect: {
       title: 'Go for PERFECT',
-      text: () => 'Stand where the ring turns green, then press the key it shows right as it closes. PERFECT shots fly faster and truer.',
+      text: (touch: boolean) =>
+        `Stand where the ring turns green, then hit right as it closes, with ${touch ? `${kbd('SMASH')} or ${kbd('DROP')}` : `${kbd(KEYS.smash)} or ${kbd(KEYS.drop)}`}. PERFECT shots fly faster and truer.`,
     },
     shots: {
       title: 'Smash and drop',
       text: (touch: boolean) =>
         touch
-          ? `${kbd('SMASH')} on a high shuttle jumps into a smash. ${kbd('DROP')} plays it soft, or tight over the net up close. Steer left or right while hitting to aim.`
-          : `${kbd(KEYS.smash)} on a high shuttle jumps into a smash. ${kbd(KEYS.drop)} plays it soft, or tight over the net up close. Hold left or right while hitting to aim.`,
+          ? `When the ring says Smash!, ${kbd('SMASH')} jumps into a smash. ${kbd('DROP')} plays it soft, or tight over the net up close. Steer left or right while hitting to aim.`
+          : `When the ring says Smash!, ${kbd(KEYS.smash)} jumps into a smash. ${kbd(KEYS.drop)} plays it soft, or tight over the net up close. Hold left or right while hitting to aim.`,
     },
     done: {
       title: "You're ready!",

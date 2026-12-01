@@ -42,6 +42,7 @@ export class MatchHost {
   private last: Inputs = {};
   private events: TickEvent[] = [];
   private readonly acks: Partial<Record<SeatId, number>> = {};
+  private readonly late: Partial<Record<SeatId, number>> = {};
 
   constructor(
     readonly config: GameConfig,
@@ -67,6 +68,7 @@ export class MatchHost {
       if (raw.a !== undefined) w.a = axis(raw.a);
       if (Array.isArray(raw.p)) w.p = raw.p.filter(isButton).slice(0, 2);
       queue.push(w);
+      if (t < this.tick) this.late[seat] = (this.late[seat] ?? 0) + 1;
       this.acks[seat] = Math.max(this.acks[seat] ?? -1, t);
     }
     queue.sort((a, b) => a.t - b.t);
@@ -123,7 +125,7 @@ export class MatchHost {
     }
     const events = this.events;
     this.events = [];
-    return { type: 'state', tick: this.tick, snap: this.game.snapshot(), moves, events, acks: { ...this.acks } };
+    return { type: 'state', tick: this.tick, snap: this.game.snapshot(), moves, events, acks: { ...this.acks }, late: { ...this.late } };
   }
 
   /** What a browser joining (or coming back) needs to start drawing the match. */

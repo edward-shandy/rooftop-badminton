@@ -4,7 +4,7 @@
 
 import type { Quality } from '../game/shots';
 import { Tutorial, type TutorialStep, type TutorialTip } from '../game/tutorial';
-import { KEYS, T } from './strings';
+import { T } from './strings';
 
 /** The ring starts closing this many seconds before the moment to press. */
 export const RING_LEAD = 0.6;
@@ -24,7 +24,6 @@ export class Coach {
   private readonly closing: HTMLElement;
   private readonly key: HTMLElement;
   private tipTimer = 0;
-  private touch = false;
   onSkip: () => void = () => {};
   onPlay: () => void = () => {};
   onKeepPractising: () => void = () => {};
@@ -78,7 +77,6 @@ export class Coach {
 
   /** Shows the card for the tutorial's current step. `practice` names the end button. */
   show(t: Tutorial, touch: boolean, practice: boolean): void {
-    this.touch = touch;
     const step = t.step as Exclude<TutorialStep, never>;
     const copy = T.tutorial[step];
     const done = step === 'done';
@@ -122,9 +120,11 @@ export class Coach {
   /**
    * Places the timing ring at a screen point, closing in over the last RING_LEAD seconds
    * before the moment to press. Green when standing right for a PERFECT, yellow for a
-   * good hit, orange when it is only just in reach. Null hides it.
+   * good hit, orange when it is only just in reach. It shows when, not which key: both
+   * keys hit the shuttle there, so the only word on it is "Smash!" when the shuttle is
+   * high enough for one. Null hides it.
    */
-  ring(at: { x: number; y: number } | null, secondsLeft = 0, quality: Quality = 'good', button: 'power' | 'soft' = 'power'): void {
+  ring(at: { x: number; y: number } | null, secondsLeft = 0, quality: Quality = 'good', smash = false): void {
     if (!at || secondsLeft > RING_LEAD) {
       this.ringEl.hidden = true;
       return;
@@ -134,13 +134,9 @@ export class Coach {
     const k = Math.max(0, secondsLeft) / RING_LEAD;
     this.closing.style.transform = `translate(-50%, -50%) scale(${1 + k * 2.2})`;
     this.ringEl.className = `timing-ring ${quality}${secondsLeft <= 0.05 ? ' now' : ''}`;
-    const label = this.touch ? (button === 'power' ? 'SMASH' : 'DROP') : button === 'power' ? KEYS.smash : KEYS.drop;
+    const label = smash ? T.smashChance : '';
     if (this.key.textContent !== label) this.key.textContent = label;
-  }
-
-  /** Names the on-screen buttons on the ring instead of keys (a touch screen). */
-  setTouch(on: boolean): void {
-    this.touch = on;
+    this.key.hidden = !label;
   }
 
   update(dt: number): void {
