@@ -23,6 +23,7 @@ export class RoomScreen {
   private readonly code: HTMLElement;
   private readonly teams: Record<'near' | 'far', HTMLElement>;
   private readonly people: HTMLElement;
+  private readonly picked: HTMLElement;
   private readonly nameInput: HTMLInputElement;
   private pictures: Record<string, string> = {};
   onEdit: (edit: RoomEdit) => void = () => {};
@@ -35,38 +36,44 @@ export class RoomScreen {
     root.insertAdjacentHTML(
       'beforeend',
       `<div class="room" hidden>
-        <div class="room-card">
-          <header class="room-head">
-            <button type="button" class="room-back" data-act="back">‹ ${T.backToMenu}</button>
+        <header class="room-top">
+          <button type="button" class="room-back" data-act="back">‹ ${T.home}</button>
+          <div class="room-heading">
             <h2 class="room-title"></h2>
-            <span class="room-code" title="${T.roomNote}">${T.room} <b></b></span>
-          </header>
-          ${chips('format', [['singles', T.singles], ['doubles', T.doubles]])}
-          <div class="room-teams">
-            <section class="team near"><h3>${T.yourTeam}</h3><div class="seats"></div></section>
-            <span class="vs">VS</span>
-            <section class="team far"><h3>${T.rivals}</h3><div class="seats"></div></section>
+            ${chips('format', [['singles', T.singles], ['doubles', T.doubles]])}
           </div>
-          <div class="room-you">
+          <span class="room-code" title="${T.roomNote}">${T.room} <b></b></span>
+        </header>
+        <div class="room-panels">
+          <section class="room-side near">
+            <h3>${T.yourTeam}</h3>
+            <div class="seats"></div>
             <label class="room-name"><span>${T.yourName}</span><input type="text" maxlength="12" autocomplete="nickname" spellcheck="false" placeholder="${T.namePlaceholder}" /></label>
-            <span class="room-label">${T.yourCharacter}</span>
+          </section>
+          <section class="room-side far">
+            <h3>${T.rivals}</h3>
+            <div class="seats"></div>
+            <div class="room-settings">
+              <div class="menu-row"><span>${T.pointsPerGame}</span>${chips('points', [['11', '11'], ['21', '21']])}</div>
+              <div class="menu-row"><span>${T.games}</span>${chips('bestOf', [['1', T.oneGame], ['3', T.bestOf3]])}</div>
+            </div>
+          </section>
+          <section class="room-dock">
+            <div class="room-dock-head"><span class="room-label">${T.yourCharacter}</span><b class="room-picked"></b></div>
             <div class="people" role="radiogroup" aria-label="${T.yourCharacter}"></div>
-          </div>
-          <div class="room-settings">
-            <div class="menu-row"><span>${T.pointsPerGame}</span>${chips('points', [['11', '11'], ['21', '21']])}</div>
-            <div class="menu-row"><span>${T.games}</span>${chips('bestOf', [['1', T.oneGame], ['3', T.bestOf3]])}</div>
-          </div>
-          <div class="menu-actions">
-            <button type="button" class="btn primary" data-act="start">${T.start} <kbd>Enter</kbd></button>
-          </div>
-          <p class="room-note">${T.roomNote}</p>
+            <div class="room-go">
+              <button type="button" class="btn primary room-start" data-act="start">${T.start} <kbd>Enter</kbd></button>
+              <p class="room-note">${T.roomNote}</p>
+            </div>
+          </section>
         </div>
       </div>`,
     );
     this.el = root.querySelector('.room')!;
     this.title = this.el.querySelector('.room-title')!;
     this.code = this.el.querySelector('.room-code b')!;
-    this.teams = { near: this.el.querySelector('.team.near .seats')!, far: this.el.querySelector('.team.far .seats')! };
+    this.teams = { near: this.el.querySelector('.room-side.near .seats')!, far: this.el.querySelector('.room-side.far .seats')! };
+    this.picked = this.el.querySelector('.room-picked')!;
     this.people = this.el.querySelector('.people')!;
     this.nameInput = this.el.querySelector('.room-name input')!;
 
@@ -161,5 +168,6 @@ export class RoomScreen {
       b.setAttribute('aria-checked', String(mine));
     });
     if (!this.typing) this.nameInput.value = you.name;
+    this.picked.textContent = PEOPLE.find((p) => p.id === you.character)?.name ?? '';
   }
 }

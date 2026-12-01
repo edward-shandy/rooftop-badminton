@@ -78,6 +78,24 @@ export class BroadcastCamera {
     this.z = 0;
   }
 
+  /**
+   * The room's shot: standing on the near half facing the line-up, your team close in
+   * front and the rivals across the net. `top` (phones held upright, with the panels in a
+   * sheet below) raises the frame so the players sit above the sheet.
+   */
+  lobby(t: number, layout: 'center' | 'top'): void {
+    const sway = Math.sin(t * 0.25) * 0.12;
+    if (layout === 'top') {
+      this.camera.position.set(sway, 2.5, 12.2);
+      this.camera.lookAt(0, -1.7, 3.2);
+    } else {
+      this.camera.position.set(sway, 1.6, 9.4);
+      this.camera.lookAt(0, 0.75, 3.6);
+    }
+    this.x = 0;
+    this.z = 0;
+  }
+
   /** A short jolt, e.g. on a smash. Stronger shakes override weaker ones. */
   shake(amount: number, seconds = 0.25): void {
     const left = this.shakeLen > 0 ? this.shakeAmp * Math.max(0, 1 - this.shakeT / this.shakeLen) : 0;

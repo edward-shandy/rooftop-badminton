@@ -35,6 +35,7 @@ export const T = {
   look: 'Look',
   start: 'Start',
   backToMenu: 'Menu',
+  home: 'Home',
   backToRoom: 'Back to room',
   roomNote: 'Friends will join with this code once online play arrives.',
   matchSettings: 'Match',

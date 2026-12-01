@@ -92,6 +92,10 @@ export class PlayerView {
   private speed = 0;
   private wasJumping = false;
   private celebration: Celebration | null = null;
+  /** Set while standing in the room's line-up: where, and facing which way. */
+  private faceYaw: number | null = null;
+  private standX = 0;
+  private standZ = 0;
   private celebrationT = 0;
 
   constructor(side: Side, asset: CharacterAsset, look: Look) {
@@ -138,6 +142,22 @@ export class PlayerView {
     scene.add(this.racket);
   }
 
+  /**
+   * Stands the player at a spot, turned to `yaw` (0 faces the camera end, +z), without the
+   * jump counting as running: for the room's line-up. `update` keeps the stance.
+   */
+  standAt(x: number, z: number, yaw: number): void {
+    if (this.faceYaw === null || Math.hypot(x - this.root.position.x, z - this.root.position.z) > 0.01) this.lastPos.set(NaN, NaN);
+    this.faceYaw = yaw;
+    this.standX = x;
+    this.standZ = z;
+  }
+
+  /** Back to match play: face the net when standing. */
+  play(): void {
+    this.faceYaw = null;
+  }
+
   /** Shows or hides the player and their racket (a doubles partner sits out singles). */
   setVisible(on: boolean): void {
     this.root.visible = on;
@@ -166,6 +186,10 @@ export class PlayerView {
 
   update(x: number, z: number, swing: Swing | null, dt: number): void {
     const rig = this.rig;
+    if (this.faceYaw !== null) {
+      x = this.standX;
+      z = this.standZ;
+    }
     // Ground speed from the position change, smoothed.
     let mx = 0;
     let mz = 0;
@@ -185,8 +209,8 @@ export class PlayerView {
     rig.run.timeScale = THREE.MathUtils.clamp(this.speed / RUN_CLIP_SPEED, 0.6, 1.5);
 
     // Turn towards the run, but keep facing the net when standing, swinging or backpedalling.
-    let target = this.baseYaw;
-    if (!swing && this.speed > 1) {
+    let target = this.faceYaw ?? this.baseYaw;
+    if (!swing && this.speed > 1 && this.faceYaw === null) {
       const diff = wrapAngle(Math.atan2(mx, mz) - this.baseYaw);
       if (Math.abs(diff) < 1.9) target = this.baseYaw + diff * 0.8;
     }

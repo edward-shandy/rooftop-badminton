@@ -249,7 +249,10 @@ function startGame(config: GameConfig): void {
   hud.setMode(config.mode, config.level);
   shuttleView.resetTrail();
   keyboard.takePresses();
-  for (const v of [nearView, farView, nearMate, farMate]) v?.celebrate(null);
+  for (const v of [nearView, farView, nearMate, farMate]) {
+    v?.celebrate(null);
+    v?.play();
+  }
   const doubles = game.rally.doubles;
   nearMate?.setVisible(doubles);
   farMate?.setVisible(doubles);
@@ -445,10 +448,13 @@ roomScreen.onEdit = (edit: RoomEdit) => {
     setCharacter(r, 'near0', edit.character);
     prefs.character = edit.character;
   }
+  const rebuilt = edit.kind === 'character';
   savePrefs(prefs);
   // The name box redraws itself as you type; everything else redraws from the room.
   roomScreen.update(r, pictures());
   ensureCast();
+  // Your new character steps up with a racket raised.
+  if (rebuilt) nearView.celebrate('point');
 };
 roomScreen.onStart = () => {
   roomScreen.hide();
@@ -639,6 +645,32 @@ function updatePlayers(r: Rally, dt: number): void {
   }
 }
 
+/** Where each seat stands in the room's line-up (x, z, and a slight turn), by format. */
+const LINEUP: Record<Format, Partial<Record<SeatId, [number, number, number]>>> = {
+  singles: { near0: [0, 5.2, 0.15], far0: [0, -2.4, -0.1] },
+  doubles: { near0: [-0.75, 5.2, 0.3], near1: [0.75, 5.2, -0.3], far0: [-0.9, -2.4, 0.15], far1: [0.9, -2.4, -0.15] },
+};
+
+/**
+ * The room's line-up: everyone in their picked character, standing on court facing the
+ * camera, your team close in front and the rivals across the net. A yellow ring marks you.
+ */
+function stageLobby(dt: number): void {
+  const spots = LINEUP[room?.format ?? 'singles'];
+  const views: Record<SeatId, PlayerView> = { near0: nearView, near1: nearMate, far0: farView, far1: farMate };
+  for (const id of ['near0', 'near1', 'far0', 'far1'] as SeatId[]) {
+    const spot = spots[id];
+    const v = views[id];
+    v.setVisible(!!spot);
+    if (!spot) continue;
+    v.standAt(spot[0], spot[1], spot[2]);
+    v.update(spot[0], spot[1], null, dt);
+  }
+  const mine = spots.near0!;
+  youRing.visible = true;
+  youRing.position.set(mine[0], 0.02, mine[1]);
+}
+
 /**
  * Attract mode: a doubles match between four computer players, played behind the home
  * screen and the room. A new one starts whenever it ends. Only feathers, dust, the odd
@@ -707,10 +739,20 @@ renderer.setAnimationLoop(() => {
   }
   const gdt = paused ? 0 : dt * scale;
 
-  // The home screen's backdrop plays whenever no match is on.
-  const shown = g ?? stepAttract(dt);
+  // The room stages its line-up; otherwise the home screen's backdrop plays whenever no
+  // match is on.
+  const lobby = !g && roomScreen.visible && !demo;
+  const shown = g ?? (lobby ? null : stepAttract(dt));
   shuttleView.root.visible = shown !== null;
-  if (!g && shown) {
+  if (lobby) {
+    stageLobby(dt);
+    if (!orbit) view.lobby(clock.elapsedTime, innerWidth <= 720 ? 'top' : 'center');
+  } else if (!g && shown) {
+    for (const v of [nearView, farView, nearMate, farMate]) {
+      v.play();
+      v.setVisible(true);
+    }
+    youRing.visible = false;
     const r = shown.rally;
     updatePlayers(r, dt);
     shuttleView.update(r.pos, r.vel, null, r.phase === 'play', view.camera, dt);
