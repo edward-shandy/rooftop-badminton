@@ -16,15 +16,17 @@ export interface Settings {
   vibration: boolean;
   /** The FPS read-out under the menu button. */
   fps: boolean;
+  /** The timing ring in matches and practice (the tutorial always shows it). */
+  ring: boolean;
 }
 
-type SwitchKey = 'sound' | 'music' | 'vibration' | 'fps';
+type SwitchKey = 'sound' | 'music' | 'vibration' | 'fps' | 'ring';
 
 /** Phones and tablets start on Low graphics. */
 const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 function load(): Settings {
-  const d: Settings = { sound: true, music: true, graphics: COARSE ? 'low' : 'high', vibration: true, fps: true };
+  const d: Settings = { sound: true, music: true, graphics: COARSE ? 'low' : 'high', vibration: true, fps: true, ring: true };
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
@@ -35,6 +37,7 @@ function load(): Settings {
         graphics: s.graphics === 'low' ? 'low' : s.graphics === 'high' ? 'high' : d.graphics,
         vibration: s.vibration !== false,
         fps: s.fps !== false,
+        ring: s.ring !== false,
       };
     }
   } catch {
@@ -53,6 +56,7 @@ const ICON = {
   resume: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>',
   restart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   vibration: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 8v8M20 8v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  ring: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="4 3"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg>',
   fps: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="m12 18 4-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   fullscreen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   howto: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17" r="1.3" fill="currentColor"/></svg>',
@@ -96,6 +100,7 @@ export class QuickMenu {
              ${row('music', ICON.music, T.music)}
              ${canVibrate ? row('vibration', ICON.vibration, T.vibration) : ''}
              ${row('graphics', ICON.quality, T.highGraphics)}
+             ${row('ring', ICON.ring, T.timingRing)}
              ${row('fps', ICON.fps, T.showFps)}
              <div class="qm-row qm-zoom"><span class="qm-icon">${ICON.zoom}</span><span>${T.zoom}</span>
                <div class="qm-zoom-control">
@@ -264,6 +269,7 @@ export class QuickMenu {
     set('music', this.settings.music);
     set('graphics', this.settings.graphics === 'high');
     set('fps', this.settings.fps);
+    set('ring', this.settings.ring);
     if (canVibrate) set('vibration', this.settings.vibration);
   }
 

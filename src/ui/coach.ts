@@ -138,6 +138,11 @@ export class Coach {
     if (this.key.textContent !== label) this.key.textContent = label;
   }
 
+  /** Names the on-screen buttons on the ring instead of keys (a touch screen). */
+  setTouch(on: boolean): void {
+    this.touch = on;
+  }
+
   update(dt: number): void {
     if (this.tipTimer > 0 && (this.tipTimer -= dt) <= 0) this.tipEl.hidden = true;
   }

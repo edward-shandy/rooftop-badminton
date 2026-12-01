@@ -73,6 +73,7 @@ export const T = {
   highGraphics: 'High graphics',
   vibration: 'Vibration',
   showFps: 'Show FPS',
+  timingRing: 'Timing ring',
   fullscreen: 'Fullscreen',
   exitFullscreen: 'Exit fullscreen',
   install: 'Install as app',

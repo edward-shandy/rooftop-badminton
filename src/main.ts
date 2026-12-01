@@ -844,9 +844,31 @@ function handleEvents(g: Game, events: GameEvent[]): GameEvent[] {
 
 const _ring = new THREE.Vector3();
 /** The tutorial card and the timing ring, every frame. */
+/** Puts the timing ring over where the racket would meet the shuttle, or hides it. */
+function showRing(guide: ReturnType<Rally['timingGuide']>): void {
+  if (!guide) {
+    coach.ring(null);
+    return;
+  }
+  const at = shown3(guide.at);
+  _ring.set(at.x, at.y, at.z).project(view.camera);
+  coach.ring({ x: ((_ring.x + 1) / 2) * innerWidth, y: ((1 - _ring.y) / 2) * innerHeight }, guide.in, guide.quality, guide.button);
+}
+
+/**
+ * The tutorial card and the timing ring, every frame. Outside the tutorial the ring helps
+ * in every match and practice (online, each player sees their own) unless switched off in
+ * the menu.
+ */
 function updateTutorial(g: Game, events: GameEvent[], dt: number): void {
   const t = tutorial;
-  if (!t) return;
+  if (!t) {
+    const r = g.rally;
+    const on = quick.settings.ring && !paused && !demo && g.state !== 'over' && !r.swing(mySide(), mySlot());
+    coach.setTouch(touch.active);
+    showRing(on ? r.timingGuide(mySide(), 1, mySlot()) : null);
+    return;
+  }
   if (t.update(dt, lastMove, events)) {
     if (t.step === 'done') markTutorialDone();
     showCoach();
@@ -854,13 +876,7 @@ function updateTutorial(g: Game, events: GameEvent[], dt: number): void {
   coach.tip(t.tip);
   coach.update(dt);
   const teachesTiming = t.step === 'return' || t.step === 'perfect' || t.step === 'shots' || t.step === 'done';
-  const guide = teachesTiming && !paused && !g.rally.swings.near ? g.rally.timingGuide('near') : null;
-  if (!guide) {
-    coach.ring(null);
-    return;
-  }
-  _ring.set(guide.at.x, guide.at.y, guide.at.z).project(view.camera);
-  coach.ring({ x: ((_ring.x + 1) / 2) * innerWidth, y: ((1 - _ring.y) / 2) * innerHeight }, guide.in, guide.quality, guide.button);
+  showRing(teachesTiming && !paused && !g.rally.swings.near ? g.rally.timingGuide('near') : null);
 }
 
 /**
@@ -1072,6 +1088,7 @@ renderer.setAnimationLoop(() => {
     if (!orbit) view.update(0, 0, dt);
   }
   if (g) attract = null;
+  else coach.ring(null);
   crowd.update(paused ? 0 : dt);
   particles.update(paused ? 0 : g ? gdt : dt);
   scoreboard.update(dt);
