@@ -233,6 +233,92 @@ Hasil audit 2026-11-29. Yang kecil sudah langsung diperbaiki (lihat log). Ini si
 
 **Aksesibilitas kecil (kecil).** Outline fokus untuk navigasi keyboard, `prefers-reduced-motion` mematikan guncangan kamera dan slow-mo.
 
+## 11c. Fase 2 – Ganda, room & pilih karakter (rencana, menunggu persetujuan)
+
+Keputusan user (2026-12-01): room punya **4 kursi, kursi kosong diisi AI**; di ganda kamu mengontrol **satu pemain tetap**; karakter **Chef Intern dipakai, gaya Kenney tetap jadi opsi A/B**; alurnya **pilih Single atau Ganda → masuk room → pilih karakter di room**.
+
+### Alur pemain
+1. **Menu utama:** `Singles` (1 lawan 1) atau `Doubles` (2 lawan 2), plus `Join room` (ketik kode 4 huruf). Practice dan tutorial tetap ada.
+2. **Room (lobby):** langsung dibuat dengan kode 4 huruf (alfabet tanpa huruf mirip, seperti Chef Intern) dan tombol *Copy invite link* (`?room=KODE`).
+   - **Kursi:** Singles = 2 kursi, Doubles = 4 kursi (Tim kamu / Tim lawan). Klik kursi kosong untuk pindah. Kursi kosong = **AI** dengan chip level (Easy/Normal/Hard).
+   - **Pengaturan match:** poin (11/21) dan jumlah game, sama seperti menu sekarang.
+   - **Pilih karakter:** grid potret + nama pemain (disimpan di browser).
+   - Siapa pun di room bisa menekan **Start**.
+3. **Match:** setelah selesai, kembali ke room yang sama (bisa ganti kursi/karakter lalu main lagi).
+
+Main sendirian tetap **tanpa lag**: kalau hanya ada satu manusia di room, match dijalankan di browser sendiri. Server baru dipakai kalau ada orang lain yang masuk ke room.
+
+### D1 – Ganda melawan AI (offline dulu, ±4–5 hari)
+- **Simulasi:** `Rally` diubah dari satu pemain per sisi jadi tim berisi 1–2 pemain. Aturannya tetap "satu tim tidak boleh memukul dua kali berturut-turut". Yang memukul adalah pemain tim itu yang mengayun.
+- **Aturan ganda (BWF):**
+  - Garis samping ganda; garis servis panjang 0,76 m dari belakang.
+  - Server pindah kotak servis setiap timnya menang poin.
+  - Penerima adalah pemain di kotak diagonal.
+  - Kalau tim server kalah, servis pindah ke tim lawan, dan pemain yang servis ditentukan oleh skor tim itu (genap = kotak kanan).
+  - Semua aturan ini di `match.ts` + test.
+- **AI tim:**
+  - Formasi **menyerang** (depan-belakang) setelah timnya smash/drop, dan **bertahan** (sejajar kiri-kanan) setelah mengangkat bola.
+  - Siapa yang mengambil kok: pemain yang raketnya paling dekat dengan titik kontak, dengan ambang supaya tidak rebutan.
+  - AI partner **mengalah** kalau kok terjangkau oleh pemain manusianya.
+- **Kamera & HUD:**
+  - Kamera sedikit lebih lebar di mode ganda.
+  - Lingkaran kuning di kaki pemain kamu, nama kecil di atas pemain lain.
+  - Papan skor per tim.
+  - Indikator siapa server dan siapa penerima saat servis.
+- Hasil yang bisa dicoba: ganda di satu perangkat lewat menu lama, sebelum lobby jadi.
+
+### D2 – Alur menu & room lokal (±2 hari)
+- Menu Singles/Doubles → layar room (kursi, AI, pengaturan, pilih karakter, Start) → match → kembali ke room.
+- Kode room sudah tampil, tapi belum bisa dimasuki orang lain (kodenya baru aktif di D4).
+- Tutorial tetap muncul sekali sebelum match pertama.
+
+### D3 – Karakter Chef Intern versi badminton (±3–4 hari)
+- **Salin dari Chef Intern:**
+  - 4 model KayKit Adventurers (Knight, Barbarian, Mage, Rogue; CC0, ±0,5 MB per model).
+  - Kepala dan ekor hewan (Pip, Ginger, Bruno, Hopper, Waddles, Rusty, Truffle, Peanut, Icy) beserta script pembuatnya.
+  - Pembuat potret (`portraits.ts`).
+- **Disesuaikan:**
+  - Jaket koki dicat ulang jadi **jersey + celana pendek** dengan warna tim (tim kamu teal, lawan terakota).
+  - Topi koki diganti **headband**. Icy tetap memakai mahkotanya.
+  - **Raket dipasang di `handslot.r`.**
+- **Animasi:**
+  - KayKit punya Idle, Running, Cheer, Interact dan ayunan pedang (`1H_Melee_Attack_Chop`).
+  - Ayunan raket memakai pose lengan dari kode yang sudah ada, lewat *adapter rig* yang memetakan nama tulang Kenney ke KayKit (`upperarm.r`, `lowerarm.r`, `hand.r`).
+  - Lompat smash dan selebrasi juga dari kode.
+- **Opsi A/B:** menu Characters jadi: **Chef Intern crew** (default baru) / Classic / Sporty / Chibi. Gaya Kenney tidak dihapus.
+- Penonton bisa campur karakter Chef Intern supaya lebih bervariasi (opsional, cek performa di HP).
+
+### D4 – Room online (±7–10 hari)
+- **Server:** Cloudflare Worker + satu **Durable Object per kode room**, pola yang sama dengan Chef Intern:
+  - WebSocket dengan hibernation.
+  - Kursi bisa diklaim lagi lewat id tab.
+  - Grace 10 detik saat pemain terputus; setelah itu kursinya diambil alih AI.
+  - `wrangler.jsonc` dapat `main` + binding DO.
+  - `npm run dev` menjalankan Vite + `wrangler dev` (proxy `/ws/*`).
+- **Server yang memutuskan:** server menjalankan simulasi yang sama (`src/game`, sudah murni tanpa Three.js) dan AI-nya.
+- **Sinkronisasi:**
+  - Posisi pemain dikirim ±20×/detik dan dihaluskan di client.
+  - Pemain sendiri diprediksi di client (input + ack, seperti Chef Intern).
+  - **Kok disinkronkan lewat event pukulan** (posisi, kecepatan, tick). Tiap client menghitung lintasannya sendiri, jadi kok terbang mulus walau update jarang.
+- **Kompensasi lag untuk timing:** tombol pukul dikirim beserta tick yang dilihat client, lalu server menilai kontak pada tick itu (mundur maks. ±150 ms). Ini memungkinkan karena lintasan kok bisa dihitung pasti dari pukulan terakhir. Jendela PERFECT jadi adil untuk tiap pemain meski ping-nya beda.
+- **Tampilan per tim:** client tim lawan memutar tampilan 180°, jadi **setiap pemain selalu melihat dari belakang timnya sendiri**. Kamera dan kontrol tidak terbalik.
+- Online tidak ada pause; menu hamburger tetap bisa dibuka.
+
+### D5 – Uji bersama & polish (±2 hari)
+- Main 2–4 orang di HP asli dan laptop: ping tinggi, keluar-masuk room, kursi diambil alih AI, performa 4 pemain + penonton di HP (penonton dikurangi di Low kalau perlu).
+
+**Total ±3–4 minggu.** Tiap D bisa dimainkan, di-merge, dan di-deploy sendiri.
+
+### Risiko
+- **Timing lewat internet:** dimitigasi dengan kompensasi lag. Dengan ping > 200 ms tetap terasa, jadi tampilkan ping di meter FPS.
+- **Rig KayKit tidak punya animasi lompat/smash:** dibuat di kode seperti sekarang.
+- **Performa HP:** 4 pemain skinned + 13 penonton. Ukur di D3, kurangi penonton kalau perlu.
+- **Biaya Durable Objects:** room kecil dan pendek, masih dalam batas gratis untuk pemakaian wajar.
+
+### Pertanyaan terbuka (bisa diputuskan sambil jalan)
+- Seberapa agresif AI partner (sering mengambil kok di tengah, atau lebih banyak memberi ke kamu)?
+- Perlu chat cepat/emote di room? (Voice chat seperti Chef Intern bisa menyusul.)
+
 ## 12. Log keputusan
 
 | Tanggal | Keputusan |
