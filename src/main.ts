@@ -5,7 +5,8 @@ import { Ambience } from './audio/ambience';
 import { audio } from './audio/audio';
 import { Music } from './audio/music';
 import { isIn, type Side } from './game/court';
-import { Ai } from './game/ai';
+import type { PlayerState } from './game/player';
+import { Ai, HUMAN_BIAS } from './game/ai';
 import { Game, type GameConfig, type GameEvent } from './game/game';
 import type { PlayerInput } from './game/rally';
 import { SIM_DT } from './game/shuttle';
@@ -141,6 +142,21 @@ let paused = false;
 let demoAi: Ai | null = null;
 let nearView!: PlayerView;
 let farView!: PlayerView;
+/** Doubles partners: yours (near) and the far team's second player. Hidden in singles. */
+let nearMate!: PlayerView;
+let farMate!: PlayerView;
+/** Every player view of a side, first player first. */
+const viewsOf = (side: Side) => (side === 'near' ? [nearView, nearMate] : [farView, farMate]);
+
+/** A ring at your feet in doubles, so you can tell yourself from your partner. */
+const youRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.42, 0.53, 48),
+  new THREE.MeshBasicMaterial({ color: 0xffd45a, transparent: true, opacity: 0.85, depthWrite: false }),
+);
+youRing.rotation.x = -Math.PI / 2;
+youRing.renderOrder = 1;
+youRing.visible = false;
+scene.add(youRing);
 
 /** This match's numbers for the result screen. */
 const stats = { longest: 0, perfect: 0, smashes: 0, winners: 0 };
@@ -202,6 +218,13 @@ coach.onKeepPractising = () => {
   coach.hide();
 };
 
+/** Back to a singles look for the menu backdrop. */
+function hideDoubles(): void {
+  nearMate.setVisible(false);
+  farMate.setVisible(false);
+  youRing.visible = false;
+}
+
 function startGame(config: GameConfig): void {
   tutorial = null;
   afterTutorial = null;
@@ -209,13 +232,16 @@ function startGame(config: GameConfig): void {
   lastConfig = config;
   Object.assign(stats, { longest: 0, perfect: 0, smashes: 0, winners: 0 });
   game = new Game(config, (Date.now() & 0xffff) + 1);
-  demoAi = demo ? new Ai('near', 'hard', 3) : null;
+  demoAi = demo ? new Ai('near', 'hard', 3, 0, -HUMAN_BIAS) : null;
   paused = false;
   hud.setMode(config.mode, config.level);
   shuttleView.resetTrail();
   keyboard.takePresses();
-  nearView?.celebrate(null);
-  farView?.celebrate(null);
+  for (const v of [nearView, farView, nearMate, farMate]) v?.celebrate(null);
+  const doubles = game.rally.doubles;
+  nearMate?.setVisible(doubles);
+  farMate?.setVisible(doubles);
+  youRing.visible = doubles;
 }
 
 // Exposed for debugging in the console and for automated checks.
@@ -231,7 +257,7 @@ Object.assign(window, {
     menu,
     audio,
     get views() {
-      return { nearView, farView, crowd, scoreboard };
+      return { nearView, farView, nearMate, farMate, crowd, scoreboard };
     },
   },
 });
@@ -256,6 +282,7 @@ quick.onRestart = () => {
 };
 quick.onQuit = () => {
   game = null;
+  hideDoubles();
   tutorial = null;
   coach.hide();
   paused = false;
@@ -267,6 +294,7 @@ hud.onAgain = () => {
 };
 hud.onMenu = () => {
   game = null;
+  hideDoubles();
   tutorial = null;
   coach.hide();
   menu.show(false);
@@ -315,15 +343,25 @@ const [, characters] = await Promise.all([loadRooftop(scene, renderer), loadChar
 let crowd!: Crowd;
 /** Builds (or rebuilds) both players and the crowd in a character style. */
 function dressCast(asset: CharacterAsset, style: StyleName): void {
-  nearView?.dispose();
-  farView?.dispose();
+  for (const v of [nearView, farView, nearMate, farMate]) v?.dispose();
   crowd?.dispose();
   const look = STYLES[style];
   nearView = new PlayerView('near', asset, look.player.skin as SkinName, look.player.cap, look.chibi);
   farView = new PlayerView('far', asset, look.cpu.skin as SkinName, look.cpu.cap, look.chibi);
-  scene.add(nearView.root, farView.root);
-  nearView.attach(scene);
-  farView.attach(scene);
+  // Partners wear their team's kit with a different cap; the classic look has no kits, so
+  // they are two other characters.
+  const mate = look.caps
+    ? { near: [look.player.skin, '#3f8f86'], far: [look.cpu.skin, '#e0b04a'] }
+    : { near: ['criminalMaleA', null], far: ['cyborgFemaleA', null] };
+  nearMate = new PlayerView('near', asset, mate.near[0] as SkinName, mate.near[1], look.chibi);
+  farMate = new PlayerView('far', asset, mate.far[0] as SkinName, mate.far[1], look.chibi);
+  for (const v of [nearView, farView, nearMate, farMate]) {
+    scene.add(v.root);
+    v.attach(scene);
+  }
+  const doubles = !!game?.rally.doubles;
+  nearMate.setVisible(doubles);
+  farMate.setVisible(doubles);
   crowd = new Crowd(asset, style);
   scene.add(crowd.root);
 }
@@ -360,12 +398,14 @@ function handleEvents(g: Game): GameEvent[] {
   const events = g.drain();
   for (const e of events) {
     if (e.type === 'hit') {
-      if (e.side === 'near' && !e.shot.startsWith('serve')) {
+      // Call-outs, stats and the buzz are for your own hits, not your doubles partner's.
+      const mine = e.side === 'near' && e.slot === 0;
+      if (mine && !e.shot.startsWith('serve')) {
         if (e.quality === 'perfect') stats.perfect++;
         if (e.shot === 'smash') stats.smashes++;
       }
-      hud.hit(e.side, e.shot, e.quality);
-      if (e.side === 'near' && touch.active && quick.settings.vibration && !demo) buzzHit(e.shot, e.quality);
+      hud.hit(mine ? 'near' : 'far', e.shot, e.quality);
+      if (mine && touch.active && quick.settings.vibration && !demo) buzzHit(e.shot, e.quality);
       audio.hit(e.shot, e.quality, panOf(e.at.x), e.side === 'far');
       const hard = e.shot === 'smash' ? 1 : e.shot === 'clear' || e.shot === 'serveHigh' ? 0.55 : 0.2;
       particles.feathers(e.at, Math.min(1, hard + (e.quality === 'perfect' ? 0.3 : 0)));
@@ -377,8 +417,8 @@ function handleEvents(g: Game): GameEvent[] {
         freeze = Math.max(freeze, 0.04);
       }
     } else if (e.type === 'whiff') {
-      if (e.side === 'near') hud.whiff();
-      audio.whiff(panOf(g.rally.players[e.side].x));
+      if (e.side === 'near' && e.slot === 0) hud.whiff();
+      audio.whiff(panOf(g.rally.teams[e.side][e.slot].x));
     } else if (e.type === 'net') audio.net(panOf(e.at.x));
     else if (e.type === 'land') {
       stats.longest = Math.max(stats.longest, g.rally.hits);
@@ -391,7 +431,7 @@ function handleEvents(g: Game): GameEvent[] {
       const gameWon = e.result?.gameWinner ?? null;
       const score = gameWon && last ? `${last.near}–${last.far}` : '';
       hud.point(e.winner, e.reason, g.config.mode, gameWon, score);
-      (e.winner === 'near' ? nearView : farView).celebrate('point');
+      for (const v of viewsOf(e.winner)) v.celebrate('point');
       // The crowd is on the player's side: louder for their points and for games.
       const power = gameWon ? 1 : e.winner === 'near' ? 0.9 : 0.45;
       const seconds = gameWon ? 2.6 : 1.4;
@@ -404,8 +444,8 @@ function handleEvents(g: Game): GameEvent[] {
       }
     } else if (e.type === 'matchOver') {
       const won = e.winner === 'near';
-      nearView.celebrate(won ? 'win' : 'lose');
-      farView.celebrate(won ? 'lose' : 'win');
+      for (const v of viewsOf('near')) v.celebrate(won ? 'win' : 'lose');
+      for (const v of viewsOf('far')) v.celebrate(won ? 'lose' : 'win');
       crowd.cheer(won ? 1 : 0.6, 5);
       audio.fanfare(won ? 'win' : 'lose');
       audio.crowd('cheer', won ? 1 : 0.5, 4);
@@ -450,23 +490,23 @@ function slowMo(g: Game): boolean {
   const remaining = r.flight.time - flightClock;
   if (remaining <= 0 || remaining > 0.55) return false;
   const { x, z } = r.flight.landing;
-  if (!isIn(x, z)) return true;
+  if (!isIn(x, z, r.doubles ? 'doubles' : 'singles')) return true;
   const receiver: Side = z > 0 ? 'near' : 'far';
-  const p = r.players[receiver];
-  const col = racketColumn(p.x, p.z, receiver);
-  return Math.hypot(col.x - x, col.z - z) > 1.6;
+  // Out of reach of every player of the receiving team.
+  return r.teams[receiver].every((p) => {
+    const col = racketColumn(p.x, p.z, receiver);
+    return Math.hypot(col.x - x, col.z - z) > 1.6;
+  });
 }
 
 /** Shoe squeaks on sharp stops and turns. */
-const feet = {
-  near: { x: 0, z: 0, vx: 0, vz: 0, cool: 0 },
-  far: { x: 0, z: 0, vx: 0, vz: 0, cool: 0 },
-};
+const feet = new Map<PlayerState, { x: number; z: number; vx: number; vz: number; cool: number }>();
 function squeaks(g: Game, dt: number): void {
   if (dt <= 0) return;
-  for (const side of ['near', 'far'] as const) {
-    const p = g.rally.players[side];
-    const f = feet[side];
+  for (const p of [...g.rally.teams.near, ...g.rally.teams.far]) {
+    const side = p.side;
+    let f = feet.get(p);
+    if (!f) feet.set(p, (f = { x: p.x, z: p.z, vx: 0, vz: 0, cool: 0 }));
     const vx = (p.x - f.x) / dt;
     const vz = (p.z - f.z) / dt;
     const accel = Math.hypot(vx - f.vx, vz - f.vz) / dt;
@@ -523,6 +563,12 @@ renderer.setAnimationLoop(() => {
     const { near, far } = r.players;
     nearView.update(near.x, near.z, r.swings.near, gdt);
     farView.update(far.x, far.z, r.swings.far, gdt);
+    if (r.doubles) {
+      const [nm, fm] = [r.teams.near[1], r.teams.far[1]];
+      nearMate.update(nm.x, nm.z, r.swing('near', 1), gdt);
+      farMate.update(fm.x, fm.z, r.swing('far', 1), gdt);
+      youRing.position.set(near.x, 0.02, near.z);
+    }
     shuttleView.update(r.pos, r.vel, r.flight?.landing ?? null, r.phase === 'play', view.camera, gdt);
     squeaks(g, gdt);
     const board = g.match ? [g.match.score.near, g.match.score.far] : [r.hits, r.best];
@@ -532,7 +578,7 @@ renderer.setAnimationLoop(() => {
     lastBoard = boardKey;
     if (g.match) hud.setScore(g.match, r.phase === 'serve');
     else hud.setRally(r.hits, r.best);
-    hud.showServeHint(!paused && !demo && r.phase === 'serve' && r.server === 'near' && g.state === 'playing' && tutorial?.step !== 'serve' && tutorial?.step !== 'move');
+    hud.showServeHint(!paused && !demo && r.phase === 'serve' && r.server === 'near' && r.serverSlot === 0 && g.state === 'playing' && tutorial?.step !== 'serve' && tutorial?.step !== 'move');
     if (orbit) orbit.update();
     else view.update(near.x, near.z, dt);
   } else {

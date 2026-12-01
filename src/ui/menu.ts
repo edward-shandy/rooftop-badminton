@@ -1,10 +1,12 @@
-import type { GameConfig, Level, Mode } from '../game/game';
+import type { Format, GameConfig, Level, Mode } from '../game/game';
 import { STYLE_NAMES, STYLES, type StyleName } from '../render/character';
 import { T } from './strings';
 
 const STORE_KEY = 'rooftop-badminton:menu';
 
 interface Choices {
+  /** Singles or doubles (you and a computer partner). */
+  format: Format;
   level: Level;
   points: 11 | 21;
   bestOf: 1 | 3;
@@ -12,7 +14,7 @@ interface Choices {
   style: StyleName;
 }
 
-const DEFAULTS: Choices = { level: 'normal', points: 11, bestOf: 1, style: 'chibi' };
+const DEFAULTS: Choices = { format: 'singles', level: 'normal', points: 11, bestOf: 1, style: 'chibi' };
 
 function load(): Choices {
   try {
@@ -20,6 +22,7 @@ function load(): Choices {
     if (raw) {
       const c = { ...DEFAULTS, ...JSON.parse(raw) } as Choices;
       if (!STYLE_NAMES.includes(c.style)) c.style = DEFAULTS.style;
+      if (c.format !== 'doubles') c.format = 'singles';
       return c;
     }
   } catch {
@@ -54,6 +57,8 @@ export class Menu {
           <h1>Rooftop<br/>Badminton</h1>
           <p class="tagline">${T.tagline}</p>
           <div class="menu-rows">
+          <div class="menu-row"><span>${T.format}</span>
+            <div class="chips" data-key="format"><button data-v="singles">${T.singles}</button><button data-v="doubles">${T.doubles}</button></div></div>
           <div class="menu-row"><span>${T.opponent}</span>
             <div class="chips" data-key="level">
               <button data-v="easy">${T.level.easy}</button><button data-v="normal">${T.level.normal}</button><button data-v="hard">${T.level.hard}</button>
@@ -117,7 +122,7 @@ export class Menu {
   /** The game the menu's current choices describe. */
   config(mode: Mode): GameConfig {
     const c = this.choices;
-    return { mode, level: c.level, match: { pointsToWin: c.points, bestOf: c.bestOf } };
+    return { mode, level: c.level, match: { pointsToWin: c.points, bestOf: c.bestOf }, format: c.format };
   }
 
   start(mode: Mode): void {

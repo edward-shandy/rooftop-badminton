@@ -101,8 +101,11 @@ const SPECS: Record<ShotType, ShotSpec> = {
   serveShort: { depth: [COURT.shortServiceFromNet + 0.15, COURT.shortServiceFromNet + 0.6], pitches: [22, 30, 14, 40], maxSpeed: 30, netMargin: 0.1 },
 };
 
-/** Sideways reach of an aimed shot: just inside the singles line. */
+/** Sideways reach of an aimed shot: just inside the singles (or doubles) sideline. */
 const AIM_HALF_WIDTH = COURT.widthSingles / 2 - 0.45;
+const AIM_HALF_WIDTH_DOUBLES = COURT.widthDoubles / 2 - 0.5;
+/** A doubles high serve must land before the doubles long service line, 0.76 m in. */
+const SERVE_HIGH_DOUBLES: [number, number] = [HALF - COURT.longServiceDoublesFromBack - 0.75, HALF - COURT.longServiceDoublesFromBack - 0.3];
 
 export interface ShotPlan {
   shot: ShotType;
@@ -112,7 +115,8 @@ export interface ShotPlan {
 
 /**
  * Turns a hit into a launch. `aimX` is -1..1 (screen left/right from the hitter's view, so
- * the far player's right is flipped), or null to let the shot pick its own line.
+ * the far player's right is flipped), or null to let the shot pick its own line. Doubles
+ * aims wider and keeps high serves short of the doubles long service line.
  */
 export function planShot(
   shot: ShotType,
@@ -121,18 +125,21 @@ export function planShot(
   quality: Quality,
   aimX: number | null,
   rng: Rng,
+  doubles = false,
 ): ShotPlan {
   const spec = SPECS[shot];
   const toward = side === 'near' ? -1 : 1; // the far half is negative z for the near player
-  let depth = range(rng, spec.depth[0], spec.depth[1]);
+  const depths = doubles && shot === 'serveHigh' ? SERVE_HIGH_DOUBLES : spec.depth;
+  let depth = range(rng, depths[0], depths[1]);
+  const aimHalf = doubles ? AIM_HALF_WIDTH_DOUBLES : AIM_HALF_WIDTH;
 
   let x: number;
   if (shot === 'serveHigh' || shot === 'serveShort') {
     // Serve diagonally: from the right box (x > 0 for the near player) into the opposite one.
     const box = Math.sign(from.x) || (side === 'near' ? 1 : -1);
-    x = -box * range(rng, 0.6, AIM_HALF_WIDTH - 0.2);
+    x = -box * range(rng, 0.6, aimHalf - 0.2);
   } else if (aimX !== null && aimX !== 0) {
-    x = Math.sign(aimX) * (side === 'near' ? 1 : -1) * AIM_HALF_WIDTH;
+    x = Math.sign(aimX) * (side === 'near' ? 1 : -1) * aimHalf;
   } else {
     // No aim: play back towards the middle with a little variety.
     x = from.x * 0.25 + range(rng, -1, 1) * 0.9;

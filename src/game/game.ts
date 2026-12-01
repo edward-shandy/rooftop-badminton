@@ -2,7 +2,7 @@
 // match against the computer (scoring, serve order, service courts, game and match end).
 // Pure logic: no Three.js imports in src/game. Step it at SIM_DT.
 
-import { Ai, type AiLevel } from './ai';
+import { Ai, HUMAN_BIAS, type AiLevel } from './ai';
 import type { Side } from './court';
 import { DEFAULT_MATCH, Match, type MatchConfig, type PointResult } from './match';
 import { Rally, type EndReason, type PlayerInput, type RallyEvent } from './rally';
@@ -10,10 +10,15 @@ import { Rally, type EndReason, type PlayerInput, type RallyEvent } from './rall
 export type Mode = 'practice' | 'match';
 export type Level = Exclude<AiLevel, 'practice'>;
 
+/** Singles: one a side. Doubles: you and a computer partner against two computer players. */
+export type Format = 'singles' | 'doubles';
+
 export interface GameConfig {
   mode: Mode;
   level: Level;
   match: MatchConfig;
+  /** Singles when left out. Practice is always singles. */
+  format?: Format;
 }
 
 export const DEFAULT_GAME: GameConfig = { mode: 'match', level: 'normal', match: DEFAULT_MATCH };
@@ -34,7 +39,11 @@ export class Game {
   readonly config: GameConfig;
   readonly rally: Rally;
   readonly match: Match | null;
+  /** The computer player opposite (the first of the far team). */
   readonly ai: Ai;
+  /** Every computer player of the far team, and the near player's partner in doubles. */
+  readonly farAis: Ai[];
+  readonly partner: Ai | null;
   state: GameState = 'playing';
   private timer = 0;
   private events: GameEvent[] = [];
@@ -42,9 +51,14 @@ export class Game {
 
   constructor(config: GameConfig = DEFAULT_GAME, seed = 1) {
     this.config = config;
-    this.rally = new Rally(seed);
-    this.ai = new Ai('far', config.mode === 'practice' ? 'practice' : config.level, seed * 31 + 7);
-    this.match = config.mode === 'match' ? new Match(config.match, 'near') : null;
+    const doubles = config.mode === 'match' && config.format === 'doubles';
+    this.rally = new Rally(seed, doubles ? 2 : 1);
+    const level = config.mode === 'practice' ? 'practice' : config.level;
+    this.farAis = doubles ? [0, 1].map((slot) => new Ai('far', level, seed * 31 + 7 + slot * 101, slot)) : [new Ai('far', level, seed * 31 + 7)];
+    this.ai = this.farAis[0];
+    // The partner plays a level up from the opponents' so a beginner is carried a little.
+    this.partner = doubles ? new Ai('near', config.level === 'easy' ? 'normal' : config.level, seed * 17 + 3, 1, HUMAN_BIAS) : null;
+    this.match = config.mode === 'match' ? new Match(config.match, 'near', doubles) : null;
     this.rally.drain();
     this.startPoint();
     this.events.push({ type: 'gameStart', game: 1 });
@@ -64,8 +78,9 @@ export class Game {
   step(dt: number, near: PlayerInput): void {
     if (this.state === 'over') return;
 
-    const far = this.ai.step(this.rally, dt);
-    this.rally.step(dt, near, far);
+    const far = this.farAis.map((ai) => ai.step(this.rally, dt));
+    const nearTeam = this.partner ? [near, this.partner.step(this.rally, dt)] : near;
+    this.rally.step(dt, nearTeam, far);
     for (const e of this.rally.drain()) {
       this.events.push(e);
       if (e.type === 'land') this.pointOver(e.winner, e.reason);
@@ -98,7 +113,7 @@ export class Game {
   }
 
   private startPoint(): void {
-    if (this.match) this.rally.startPoint(this.match.server, this.match.court);
+    if (this.match) this.rally.startPoint(this.match.server, this.match.court, this.match.serverSlot, this.match.receiverSlot);
     else this.rally.startPoint('near', null);
   }
 }

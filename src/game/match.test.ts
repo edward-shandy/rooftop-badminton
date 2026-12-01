@@ -73,3 +73,38 @@ describe('match scoring', () => {
     expect(m.court).toBe('right');
   });
 });
+
+describe('doubles serving order (BWF)', () => {
+  /** Who serves to whom, as "near0>far0 R". */
+  const turn = (m: Match) => `${m.server}${m.serverSlot}>${m.server === 'near' ? 'far' : 'near'}${m.receiverSlot} ${m.court === 'right' ? 'R' : 'L'}`;
+
+  it('keeps the server while the serving side scores, swapping courts each time', () => {
+    const m = new Match({ pointsToWin: 21, bestOf: 1 }, 'near', true);
+    expect(turn(m)).toBe('near0>far0 R');
+    m.point('near');
+    expect(turn(m)).toBe('near0>far1 L');
+    m.point('near');
+    expect(turn(m)).toBe('near0>far0 R');
+  });
+
+  it('hands the serve over without anyone changing court, the score picking the server', () => {
+    const m = new Match({ pointsToWin: 21, bestOf: 1 }, 'near', true);
+    m.point('near'); // 1-0: near0 moves to the left court
+    m.point('far'); // 1-1: far serves from its left court, where slot 1 stands
+    expect(turn(m)).toBe('far1>near0 L');
+    m.point('far'); // 1-2: far1 crosses to the right
+    expect(turn(m)).toBe('far1>near1 R');
+    m.point('near'); // 2-2: near serves from the right, where slot 1 stands now
+    expect(turn(m)).toBe('near1>far1 R'); // far1 has been in far's right court since 1-2
+  });
+
+  it('starts every game with slot 0 in the right court, and singles always uses slot 0', () => {
+    const m = new Match({ pointsToWin: 11, bestOf: 3 }, 'near', true);
+    play(m, 'nnnfn' + 'n'.repeat(7));
+    expect(m.games.near).toBe(1);
+    expect(m.rightCourt).toEqual({ near: 0, far: 0 });
+    const s = new Match();
+    play(s, 'nfnnf');
+    expect([s.serverSlot, s.receiverSlot]).toEqual([0, 0]);
+  });
+});

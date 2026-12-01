@@ -31,14 +31,17 @@ export function serviceCourtSign(side: Side, court: 'right' | 'left'): number {
 }
 
 /**
- * Whether a serve landing at (x, z) is in the receiver's service court (singles): past the
- * short service line, inside the back line and singles sideline, on the court's half of the
- * centre line. Lines count as in.
+ * Whether a serve landing at (x, z) is in the receiver's service court: past the short
+ * service line and on the court's half of the centre line. Singles: long and narrow (back
+ * line, singles sideline). Doubles: short and wide (the doubles long service line 0.76 m in
+ * from the back, doubles sideline). Lines count as in.
  */
-export function isInServiceCourt(x: number, z: number, receiver: Side, court: 'right' | 'left'): boolean {
+export function isInServiceCourt(x: number, z: number, receiver: Side, court: 'right' | 'left', doubles = false): boolean {
   if (sideOf(z) !== receiver) return false;
   const depth = Math.abs(z);
-  if (depth < COURT.shortServiceFromNet || depth > HALF_LENGTH) return false;
+  const back = doubles ? HALF_LENGTH - COURT.longServiceDoublesFromBack : HALF_LENGTH;
+  if (depth < COURT.shortServiceFromNet || depth > back) return false;
   const s = serviceCourtSign(receiver, court);
-  return x * s >= -COURT.lineWidth / 2 && Math.abs(x) <= COURT.widthSingles / 2;
+  const halfWidth = (doubles ? COURT.widthDoubles : COURT.widthSingles) / 2;
+  return x * s >= -COURT.lineWidth / 2 && Math.abs(x) <= halfWidth;
 }

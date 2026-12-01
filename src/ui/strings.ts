@@ -13,6 +13,9 @@ export const T = {
   tagline: 'Golden-hour badminton on a city rooftop.',
 
   // Menu
+  format: 'Play',
+  singles: 'Singles',
+  doubles: 'Doubles 2v2',
   opponent: 'Opponent',
   pointsPerGame: 'Points per game',
   games: 'Games',

@@ -85,3 +85,17 @@ describe('service courts', () => {
     expect(isInServiceCourt(1, 4, 'near', 'right')).toBe(true);
   });
 });
+
+describe('doubles service court', () => {
+  it('is wider than singles and stops at the doubles long service line', () => {
+    const half = HALF_LENGTH;
+    // Between the singles and doubles sidelines: out in singles, in for doubles.
+    const x = (COURT.widthSingles + COURT.widthDoubles) / 4;
+    expect(isInServiceCourt(x, 4, 'near', 'right')).toBe(false);
+    expect(isInServiceCourt(x, 4, 'near', 'right', true)).toBe(true);
+    // Between the doubles long service line and the back line: in singles only.
+    const z = half - COURT.longServiceDoublesFromBack / 2;
+    expect(isInServiceCourt(1, z, 'near', 'right')).toBe(true);
+    expect(isInServiceCourt(1, z, 'near', 'right', true)).toBe(false);
+  });
+});

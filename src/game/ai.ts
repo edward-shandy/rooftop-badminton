@@ -3,6 +3,11 @@
 // person would. Levels differ only in human limits: reaction time, foot speed, timing
 // error, misjudging where to stand, and how ambitious the shot choice is.
 // The 'practice' level is the M1 practice partner: instant, exact, clears and drops only.
+//
+// In doubles each AI plays one slot of a team. The teammate whose racket is nearer where the
+// shuttle comes down takes it (an AI next to a human leaves the close calls to the human),
+// and the other moves into formation: front and back while the team attacks, side by side
+// while it defends.
 // Pure logic: no Three.js imports in src/game.
 
 import { isIn, isInServiceCourt, sideOf, type Side } from './court';
@@ -10,6 +15,7 @@ import type { PlayerInput, Rally } from './rally';
 import { createRng, range, type Rng } from './rng';
 import { CONTACT_DELAY, racketColumn, type Button } from './shots';
 import { copy3, SIM_DT, stepFlight, type Vec3 } from './shuttle';
+import type { ShotType } from './shots';
 
 export type AiLevel = 'practice' | 'easy' | 'normal' | 'hard';
 
@@ -51,6 +57,19 @@ const MEET_HIGH = 1.7;
 const MEET_LOW = 0.95;
 /** Closer to the net than this, a soft shot becomes a net shot. Matches shots.ts. */
 const NET_ZONE = 2.7;
+/**
+ * Doubles: an AI whose partner is human takes the shuttle only when its racket is this much
+ * nearer the landing spot than the human's, so the human gets everything within reach.
+ */
+export const HUMAN_BIAS = 0.6;
+/** Doubles formation spots: depth from the net, and the side-by-side spread. */
+const FRONT_DEPTH = 2.3;
+const BACK_DEPTH = 4.6;
+const SIDE_DEPTH = 3.7;
+const SIDE_X = 1.35;
+/** Shots that put the hitter's team on the attack, and lifts that hand the attack over. */
+const ATTACKING: ShotType[] = ['smash', 'drop', 'net', 'serveShort'];
+const LIFTS: ShotType[] = ['clear', 'serveHigh'];
 
 interface Plan {
   /** Seconds after the flight was first seen when it meets the shuttle. */
@@ -73,10 +92,17 @@ export class Ai {
   private plan: Plan | null = null;
   private serveTimer = 0;
 
+  /**
+   * `slot` is which player of the team it plays. `lean` (doubles) is how much nearer than its
+   * partner, in metres, it must be to take the shuttle: HUMAN_BIAS for a partner leaving the
+   * close calls to a human, minus that for an AI standing in for the human (demo, tests).
+   */
   constructor(
     readonly side: Side,
     readonly level: AiLevel,
     seed = 7,
+    readonly slot = 0,
+    readonly lean = 0,
   ) {
     this.profile = AI_PROFILES[level];
     this.rng = createRng(seed);
@@ -88,7 +114,7 @@ export class Ai {
 
     if (rally.phase === 'serve') {
       this.plan = null;
-      if (rally.server !== this.side) return idle;
+      if (rally.server !== this.side || rally.serverSlot !== this.slot) return idle;
       this.serveTimer += dt;
       if (this.serveTimer >= this.profile.serveDelay) {
         this.serveTimer = 0;
@@ -101,13 +127,14 @@ export class Ai {
     if (rally.flightId !== this.flightId) {
       this.flightId = rally.flightId;
       this.elapsed = 0;
-      this.plan = rally.lastHitter !== null && rally.lastHitter !== this.side ? this.planIntercept(rally) : null;
+      const incoming = rally.lastHitter !== null && rally.lastHitter !== this.side;
+      this.plan = incoming && this.mine(rally) ? this.planIntercept(rally) : null;
     } else {
       this.elapsed += dt;
     }
 
-    const p = rally.players[this.side];
-    let goal = { x: 0, z: this.side === 'far' ? -this.profile.baseDepth : this.profile.baseDepth };
+    const p = rally.teams[this.side][this.slot];
+    let goal = rally.doubles ? this.formation(rally) : { x: 0, z: this.side === 'far' ? -this.profile.baseDepth : this.profile.baseDepth };
     let run = false;
     let speed = this.profile.speed;
     let aim: number | null = null;
@@ -149,7 +176,7 @@ export class Ai {
     // A shot going out is left alone; the easy level sometimes reads it wrong and plays it.
     const { x, z } = flight.landing;
     const serve = rally.court !== null && rally.hits === 1;
-    const landsIn = sideOf(z) === this.side && (serve ? isInServiceCourt(x, z, this.side, rally.court!) : isIn(x, z));
+    const landsIn = sideOf(z) === this.side && (serve ? isInServiceCourt(x, z, this.side, rally.court!, rally.doubles) : isIn(x, z, rally.doubles ? 'doubles' : 'singles'));
     const sloppy = this.level === 'easy' && this.rng() < 0.25;
     if (!landsIn && !(sloppy && sideOf(flight.landing.z) === this.side)) return null;
 
@@ -195,12 +222,49 @@ export class Ai {
     };
   }
 
-  /** Aim away from the opponent, in the hitter's own left/right terms, or null. */
+  /** Aim away from the opponents (their middle in doubles), in the hitter's own terms, or null. */
   private chooseAim(rally: Rally): number | null {
     if (this.rng() >= this.profile.aimLine) return null;
-    const opponent = rally.players[this.side === 'near' ? 'far' : 'near'];
-    const worldSign = opponent.x >= 0 ? -1 : 1;
+    const opponents = rally.teams[this.side === 'near' ? 'far' : 'near'];
+    const x = opponents.reduce((sum, o) => sum + o.x, 0) / opponents.length;
+    const worldSign = x >= 0 ? -1 : 1;
     return this.side === 'near' ? worldSign : -worldSign;
+  }
+
+  /**
+   * Doubles: whether this player takes the incoming shuttle. Both teammates work it out from
+   * the same positions and the same predicted landing, so two AIs always agree.
+   */
+  private mine(rally: Rally): boolean {
+    if (!rally.doubles || !rally.flight) return true;
+    const { x, z } = rally.flight.landing;
+    const reach = (slot: number) => {
+      const c = rally.column(this.side, slot);
+      return Math.hypot(x - c.x, z - c.z);
+    };
+    const me = reach(this.slot);
+    const mate = reach(1 - this.slot);
+    if (Math.abs(me - (mate - this.lean)) < 1e-6) return this.slot === 0;
+    return me < mate - this.lean;
+  }
+
+  /** Doubles: where to wait. Front and back on the attack, side by side in defence. */
+  private formation(rally: Rally): { x: number; z: number } {
+    const s = this.side === 'far' ? -1 : 1;
+    const me = rally.teams[this.side][this.slot];
+    const mate = rally.teams[this.side][1 - this.slot];
+    const shot = rally.lastShot;
+    const ours = rally.lastHitter === this.side;
+    const attacking = shot !== null && (ours ? ATTACKING.includes(shot) : LIFTS.includes(shot));
+    if (attacking) {
+      // Whoever is nearer the net covers the front; both follow the shuttle a little.
+      const front = Math.abs(me.z) < Math.abs(mate.z) || (Math.abs(me.z) === Math.abs(mate.z) && this.slot === 0);
+      const x = Math.max(-1, Math.min(1, rally.pos.x * 0.35));
+      return { x, z: s * (front ? FRONT_DEPTH : BACK_DEPTH) };
+    }
+    // Side by side: whoever stands further to the (world) right takes that half.
+    const right = me.x > mate.x || (me.x === mate.x && this.slot === 0);
+    return { x: right ? SIDE_X : -SIDE_X, z: s * SIDE_DEPTH };
   }
 }
 

@@ -7,7 +7,7 @@ import { PATIENCE, Tutorial } from './tutorial';
 
 const still = { x: 0, forward: 0, run: false };
 const walk = { x: 1, forward: 0, run: false };
-const hit = (shot: string, quality = 'good'): GameEvent => ({ type: 'hit', side: 'near', shot, quality, at: { x: 0, y: 1, z: 3 } }) as GameEvent;
+const hit = (shot: string, quality = 'good'): GameEvent => ({ type: 'hit', side: 'near', slot: 0, shot, quality, at: { x: 0, y: 1, z: 3 } }) as GameEvent;
 
 describe('tutorial', () => {
   it('walks through the steps as the player does each thing', () => {
@@ -44,7 +44,7 @@ describe('tutorial', () => {
   it('notes misses and lost points', () => {
     const t = new Tutorial();
     t.step = 'return';
-    t.update(0.1, still, [{ type: 'whiff', side: 'near' }]);
+    t.update(0.1, still, [{ type: 'whiff', side: 'near', slot: 0 }]);
     expect(t.tip).toBe('whiff');
     t.update(0.1, still, [{ type: 'land', at: { x: 0, z: 3 }, reason: 'in', side: 'near', winner: 'far' }]);
     expect(t.tip).toBe('lost');

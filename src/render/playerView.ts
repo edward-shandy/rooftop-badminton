@@ -138,6 +138,12 @@ export class PlayerView {
     scene.add(this.racket);
   }
 
+  /** Shows or hides the player and their racket (a doubles partner sits out singles). */
+  setVisible(on: boolean): void {
+    this.root.visible = on;
+    this.racket.visible = on;
+  }
+
   /** Removes the player and racket from the scene and frees their materials. */
   dispose(): void {
     this.root.parent?.remove(this.root);

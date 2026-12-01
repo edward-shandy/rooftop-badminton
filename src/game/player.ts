@@ -13,6 +13,8 @@ export interface PlayerState {
   x: number;
   z: number;
   side: Side;
+  /** Which player of the team: 0, or 1 for the doubles partner. */
+  slot: number;
 }
 
 export interface MoveInput {
@@ -23,9 +25,12 @@ export interface MoveInput {
   run: boolean;
 }
 
-export function createPlayer(side: Side): PlayerState {
-  const z = (HALF_LENGTH - 1.6) * (side === 'near' ? 1 : -1);
-  return { x: 0, z, side };
+/** A player at the back of their half; doubles partners start side by side. */
+export function createPlayer(side: Side, slot = 0, teamSize = 1): PlayerState {
+  const s = side === 'near' ? 1 : -1;
+  const z = (HALF_LENGTH - 1.6) * s;
+  const x = teamSize === 2 ? (slot === 0 ? 1.2 : -1.2) * s : 0;
+  return { x, z, side, slot };
 }
 
 /** Advances the player by dt seconds and keeps them inside their own half. */
