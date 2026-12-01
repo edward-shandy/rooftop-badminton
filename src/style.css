@@ -1316,9 +1316,12 @@ body.touch-ui .btn kbd {
   background: #9fd3c7;
 }
 
-.home-join .btn:disabled {
-  opacity: 0.55;
-  cursor: default;
+.home-join .btn {
+  opacity: 0.6;
+}
+
+.home-join .btn.ready {
+  opacity: 1;
 }
 
 .home-join-note {
@@ -1328,6 +1331,11 @@ body.touch-ui .btn kbd {
   background: rgba(246, 234, 211, 0.92);
   font-size: 13px;
   font-weight: 600;
+}
+
+.home-join-note.warn {
+  background: #ffe1d6;
+  color: #9a3a22;
 }
 
 .home-join-note[hidden] {

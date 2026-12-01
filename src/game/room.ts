@@ -42,6 +42,28 @@ export const isPerson = (id: unknown): id is string => PEOPLE.some((p) => p.id =
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const CODE_LENGTH = 4;
 
+/** A well-formed room code: exactly CODE_LENGTH characters from CODE_ALPHABET. */
+export function isRoomCode(code: string): boolean {
+  return code.length === CODE_LENGTH && [...code].every((c) => CODE_ALPHABET.includes(c));
+}
+
+/**
+ * Reads a room code out of whatever was typed or pasted: an invite link (its `room=`
+ * part), or text with spaces, dashes and lower case. `dropped` lists characters that can
+ * never be in a code (look-alikes such as O, 0, I, 1, L), so the player can be told.
+ */
+export function readCode(text: string): { code: string; dropped: string[] } {
+  const link = /[?&]room=([^&#\s]*)/i.exec(text);
+  const raw = (link ? decodeURIComponent(link[1]) : text).toUpperCase();
+  const dropped: string[] = [];
+  let code = '';
+  for (const c of raw) {
+    if (CODE_ALPHABET.includes(c)) code += c;
+    else if (/[A-Z0-9]/.test(c)) dropped.push(c); // a letter or digit codes never use
+  }
+  return { code: code.slice(0, CODE_LENGTH), dropped: [...new Set(dropped)] };
+}
+
 export function newCode(random: () => number = Math.random): string {
   return Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[Math.floor(random() * CODE_ALPHABET.length)]).join('');
 }

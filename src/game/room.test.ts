@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanName, CODE_ALPHABET, createRoom, gameConfig, newCode, PEOPLE, setCharacter, setFormat, setLevel } from './room';
+import { cleanName, CODE_ALPHABET, createRoom, gameConfig, isRoomCode, newCode, PEOPLE, readCode, setCharacter, setFormat, setLevel } from './room';
 
 const you = { name: 'Edo', character: 'ace' };
 
@@ -46,6 +46,25 @@ describe('room', () => {
     const c = gameConfig(room);
     expect(c).toMatchObject({ mode: 'match', format: 'doubles', match: { pointsToWin: 21, bestOf: 1 } });
     expect(c.seatLevels).toEqual({ near1: 'normal', far0: 'normal', far1: 'easy' });
+  });
+
+  it('reads codes out of typing, pasting and invite links', () => {
+    expect(readCode('kq7m')).toEqual({ code: 'KQ7M', dropped: [] });
+    expect(readCode(' k-q 7m ')).toEqual({ code: 'KQ7M', dropped: [] });
+    expect(readCode('https://rooftop.example/?room=kq7m&x=1').code).toBe('KQ7M');
+    expect(readCode('ABCDEFG').code).toBe('ABCD');
+    // Look-alikes are never in a code, and are reported so the player can be told.
+    expect(readCode('O0I1L')).toEqual({ code: '', dropped: ['O', '0', 'I', '1', 'L'] });
+    expect(readCode('<script>').code).toBe('SCRP'); // never more than letters from the alphabet
+  });
+
+  it('accepts only whole codes from the alphabet', () => {
+    expect(isRoomCode('KQ7M')).toBe(true);
+    expect(isRoomCode('KQ7')).toBe(false);
+    expect(isRoomCode('KQ7MM')).toBe(false);
+    expect(isRoomCode('KO7M')).toBe(false);
+    expect(isRoomCode('kq7m')).toBe(false);
+    expect(isRoomCode(newCode())).toBe(true);
   });
 
   it('cleans names', () => {

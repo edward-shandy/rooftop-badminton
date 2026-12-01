@@ -1,5 +1,5 @@
 import type { Format } from '../game/game';
-import { CODE_ALPHABET, CODE_LENGTH } from '../game/room';
+import { CODE_LENGTH, isRoomCode, readCode } from '../game/room';
 import { T } from './strings';
 
 /**
@@ -47,10 +47,10 @@ export class Menu {
           <form class="home-join" autocomplete="off">
             <label for="join-code">${T.joinRoom}</label>
             <div class="home-join-row">
-              <input id="join-code" type="text" inputmode="text" maxlength="${CODE_LENGTH}" spellcheck="false" placeholder="${'·'.repeat(CODE_LENGTH)}" aria-label="${T.roomCode}" />
-              <button type="submit" class="btn" disabled>${T.join}</button>
+              <input id="join-code" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="${'·'.repeat(CODE_LENGTH)}" aria-label="${T.roomCode}" aria-describedby="join-note" />
+              <button type="submit" class="btn" aria-disabled="true">${T.join}</button>
             </div>
-            <p class="home-join-note" hidden></p>
+            <p class="home-join-note" id="join-note" role="status" hidden></p>
           </form>
           <button type="button" class="home-profile" data-act="profile" aria-label="${T.changeCharacter}">
             <img alt="" /><span><small>${T.playingAs}</small><b></b></span><i>${T.change}</i>
@@ -66,17 +66,26 @@ export class Menu {
     this.joinInput = form.querySelector('input')!;
     this.joinButton = form.querySelector('button')!;
     this.joinNote = form.querySelector('.home-join-note')!;
-    // Capitals only, and only the letters and digits codes are made of.
+    // Whatever is typed or pasted (an invite link too) becomes the code: capitals, and only
+    // the letters and digits codes are made of. Look-alikes that were dropped get a word.
     this.joinInput.addEventListener('input', () => {
-      const clean = [...this.joinInput.value.toUpperCase()].filter((c) => CODE_ALPHABET.includes(c)).join('').slice(0, CODE_LENGTH);
-      if (clean !== this.joinInput.value) this.joinInput.value = clean;
-      this.joinButton.disabled = clean.length !== CODE_LENGTH;
-      this.joinNote.hidden = true;
+      const { code, dropped } = readCode(this.joinInput.value);
+      if (code !== this.joinInput.value) this.joinInput.value = code;
+      const ready = isRoomCode(code);
+      this.joinButton.setAttribute('aria-disabled', String(!ready));
+      this.joinButton.classList.toggle('ready', ready);
+      this.showJoinNote(dropped.length ? T.codeLookalike(dropped) : null, 'warn');
     });
     this.joinInput.addEventListener('keydown', (e) => e.stopPropagation()); // typing is not playing
+    // Join (or Enter) always answers: a short code says so instead of doing nothing.
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (this.joinInput.value.length === CODE_LENGTH) this.onJoin(this.joinInput.value);
+      const code = this.joinInput.value;
+      if (isRoomCode(code)) this.onJoin(code);
+      else {
+        this.showJoinNote(code ? T.codeShort : T.codeEmpty, 'warn');
+        this.joinInput.focus();
+      }
     });
     this.el.addEventListener('click', (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
@@ -113,10 +122,11 @@ export class Menu {
     this.joinInput.dispatchEvent(new Event('input'));
   }
 
-  /** A short message under the code box, or nothing. */
-  showJoinNote(text: string | null): void {
+  /** A short message under the code box (a warning or plain news), or nothing. */
+  showJoinNote(text: string | null, kind: 'info' | 'warn' = 'info'): void {
     this.joinNote.hidden = !text;
     this.joinNote.textContent = text ?? '';
+    this.joinNote.classList.toggle('warn', kind === 'warn');
   }
 
   /** Who you play as, on the profile chip. */

@@ -8,7 +8,7 @@ import { isIn, type Side } from './game/court';
 import type { PlayerState } from './game/player';
 import { Ai, HUMAN_BIAS } from './game/ai';
 import { Game, type Format, type GameConfig, type GameEvent } from './game/game';
-import { cleanName, createRoom, gameConfig, newCode, PEOPLE, setCharacter, setFormat, setLevel, setName, type Room, type SeatId } from './game/room';
+import { cleanName, createRoom, gameConfig, isRoomCode, newCode, PEOPLE, setCharacter, setFormat, setLevel, setName, type Room, type SeatId } from './game/room';
 import type { PlayerInput, Rally } from './game/rally';
 import { SIM_DT } from './game/shuttle';
 import { Tutorial } from './game/tutorial';
@@ -481,11 +481,15 @@ scene.add(scoreboard.root);
 nearView.update(0, 5.1, null, 0);
 farView.update(0, -5.1, null, 0);
 loading.hidden = true;
-// An invite link (?room=CODE) fills in the code box on the home screen.
-const invited = (params.get('room') ?? '').toUpperCase();
-if (/^[A-Z0-9]{4}$/.test(invited)) {
-  menu.setJoinCode(invited);
-  menu.onJoin(invited);
+// An invite link (?room=CODE) fills in the code box on the home screen; a broken one says so.
+if (params.has('room')) {
+  // Strict: the link must carry a whole code (case, spaces and dashes aside), not
+  // something that merely cleans up into one.
+  const invited = (params.get('room') ?? '').toUpperCase().replace(/[\s-]/g, '');
+  if (isRoomCode(invited)) {
+    menu.setJoinCode(invited);
+    menu.onJoin(invited);
+  } else menu.showJoinNote(T.badInvite, 'warn');
 }
 // The Chef Intern crew (2.7 MB) loads behind the first screen; until then anyone who picked
 // one of them is drawn as Ace.
