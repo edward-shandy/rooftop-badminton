@@ -1,15 +1,16 @@
 // Head-and-shoulders pictures of every pickable character for the room screen, drawn once
-// per character style with a small renderer of their own and kept as data URLs.
+// with a small renderer of their own and kept as data URLs.
 
 import * as THREE from 'three';
-import { lookOf, Rig, type CharacterAsset, type StyleName } from './character';
+import { lookOf, Rig, type CharacterAsset } from './character';
 
 const SIZE = 192;
-const cache = new Map<StyleName, Record<string, string>>();
+const cache: Record<string, string> = {};
 
-export function portraits(asset: CharacterAsset, style: StyleName, people: string[]): Record<string, string> {
-  const hit = cache.get(style);
-  if (hit) return hit;
+/** Pictures of the given characters, drawing only the ones not drawn before. */
+export function portraits(asset: CharacterAsset, people: string[]): Record<string, string> {
+  const todo = people.filter((id) => !cache[id]);
+  if (todo.length === 0) return cache;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
   renderer.setSize(SIZE, SIZE, false);
@@ -22,9 +23,8 @@ export function portraits(asset: CharacterAsset, style: StyleName, people: strin
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 20);
   const head = new THREE.Vector3();
 
-  const out: Record<string, string> = {};
-  for (const id of people) {
-    const look = lookOf(id, style);
+  for (const id of todo) {
+    const look = lookOf(id);
     const rig = new Rig(asset, look.skin, look.cap, look.chibi);
     rig.updateClips(0.4);
     rig.model.position.y = -rig.groundDrop;
@@ -37,12 +37,11 @@ export function portraits(asset: CharacterAsset, style: StyleName, people: strin
     camera.position.set(head.x + 0.25, head.y + 0.08, head.z + back);
     camera.lookAt(head.x, head.y - (look.chibi ? 0.02 : 0.1), head.z);
     renderer.render(scene, camera);
-    out[id] = renderer.domElement.toDataURL('image/png');
+    cache[id] = renderer.domElement.toDataURL('image/png');
     scene.remove(rig.model);
     rig.dispose();
   }
   renderer.dispose();
   renderer.forceContextLoss();
-  cache.set(style, out);
-  return out;
+  return cache;
 }

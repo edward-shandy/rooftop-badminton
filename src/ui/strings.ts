@@ -19,6 +19,10 @@ export const T = {
   singlesSub: '1 vs 1',
   doublesSub: '2 vs 2 with a partner',
 
+  playingAs: 'Playing as',
+  change: 'Change',
+  changeCharacter: 'Change your name or character',
+
   // Room
   room: 'Room',
   yourTeam: 'Your team',

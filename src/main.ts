@@ -9,7 +9,7 @@ import type { PlayerState } from './game/player';
 import { Ai, HUMAN_BIAS } from './game/ai';
 import { Game, type Format, type GameConfig, type GameEvent } from './game/game';
 import { cleanName, createRoom, gameConfig, newCode, PEOPLE, setCharacter, setFormat, setLevel, setName, type Room, type SeatId } from './game/room';
-import type { PlayerInput } from './game/rally';
+import type { PlayerInput, Rally } from './game/rally';
 import { SIM_DT } from './game/shuttle';
 import { Tutorial } from './game/tutorial';
 import { racketColumn } from './game/shots';
@@ -18,7 +18,7 @@ import { Keyboard } from './input/keyboard';
 import { preventPageZoom, TouchControls } from './input/touch';
 import { AdaptiveResolution, resolutionLevels } from './render/adaptive';
 import { BroadcastCamera } from './render/camera';
-import { loadCharacterAsset, lookOf, STYLE_NAMES, type CharacterAsset, type StyleName } from './render/character';
+import { loadCharacterAsset, lookOf, type CharacterAsset } from './render/character';
 import { Crowd } from './render/crowd';
 import { Particles } from './render/particles';
 import { PlayerView } from './render/playerView';
@@ -299,12 +299,13 @@ quick.onRestart = () => {
 function leaveGame(): void {
   const fromRoom = lastConfig?.mode === 'match' && room !== null;
   game = null;
+  hud.hideAll();
   hideDoubles();
   tutorial = null;
   coach.hide();
   paused = false;
   if (fromRoom) showRoom();
-  else menu.show(false);
+  else showHome();
 }
 quick.onQuit = leaveGame;
 hud.onAgain = () => {
@@ -365,25 +366,21 @@ function castOf(): Record<SeatId, string> {
   return cast;
 }
 
-/** ?style=classic|sporty|chibi overrides the saved look (handy for A/B links). */
-const styleParam = params.get('style') as StyleName | null;
-let style: StyleName = styleParam && STYLE_NAMES.includes(styleParam) ? styleParam : prefs.style;
 let castKey = '';
-let crowdStyle: StyleName | null = null;
 
 /** Builds the four players (and, for a new look, the crowd) unless they are already right. */
 function ensureCast(): void {
   const cast = castOf();
-  const key = `${style}|${JSON.stringify(cast)}`;
+  const key = JSON.stringify(cast);
   if (key === castKey) return;
   castKey = key;
-  dressCast(characters, style, cast);
+  dressCast(characters, cast);
 }
 
-function dressCast(asset: CharacterAsset, look: StyleName, cast: Record<SeatId, string>): void {
+function dressCast(asset: CharacterAsset, cast: Record<SeatId, string>): void {
   for (const v of [nearView, farView, nearMate, farMate]) v?.dispose();
   const make = (side: Side, seat: SeatId) => {
-    const l = lookOf(cast[seat], look);
+    const l = lookOf(cast[seat]);
     return new PlayerView(side, asset, l.skin, l.cap, l.chibi);
   };
   nearView = make('near', 'near0');
@@ -397,20 +394,24 @@ function dressCast(asset: CharacterAsset, look: StyleName, cast: Record<SeatId, 
   const doubles = !!game?.rally.doubles;
   nearMate.setVisible(doubles);
   farMate.setVisible(doubles);
-  if (crowdStyle !== look) {
-    crowd?.dispose();
-    crowd = new Crowd(asset, look);
+  if (!crowd) {
+    crowd = new Crowd(asset, 'chibi');
     scene.add(crowd.root);
-    crowdStyle = look;
   }
 }
 ensureCast();
 
-const pictures = () => portraits(characters, style, PEOPLE.map((p) => p.id));
+const pictures = () => portraits(characters, PEOPLE.map((p) => p.id));
+
+/** The home screen, with your name and picture on the profile chip. */
+function showHome(): void {
+  menu.setProfile(prefs.name, portraits(characters, [prefs.character])[prefs.character]);
+  menu.show(false);
+}
 
 function showRoom(): void {
   menu.hide();
-  roomScreen.show(room!, style, pictures());
+  roomScreen.show(room!, pictures());
   ensureCast();
 }
 
@@ -436,7 +437,6 @@ roomScreen.onEdit = (edit: RoomEdit) => {
     if (edit.seat === 'far0') prefs.level = edit.level;
   } else if (edit.kind === 'points') prefs.points = r.pointsToWin = edit.points;
   else if (edit.kind === 'bestOf') prefs.bestOf = r.bestOf = edit.bestOf;
-  else if (edit.kind === 'style') prefs.style = style = edit.style;
   else if (edit.kind === 'name') {
     setName(r, 'near0', edit.name);
     prefs.name = cleanName(edit.name);
@@ -446,7 +446,7 @@ roomScreen.onEdit = (edit: RoomEdit) => {
   }
   savePrefs(prefs);
   // The name box redraws itself as you type; everything else redraws from the room.
-  roomScreen.update(r, style, pictures());
+  roomScreen.update(r, pictures());
   ensureCast();
 };
 roomScreen.onStart = () => {
@@ -455,9 +455,10 @@ roomScreen.onStart = () => {
 };
 roomScreen.onBack = () => {
   roomScreen.hide();
-  menu.show(false);
+  showHome();
 };
 menu.onRoom = openRoom;
+menu.onHowTo = () => quick.onHowTo();
 menu.onPractice = () => play(practiceConfig());
 
 const scoreboard = new Scoreboard();
@@ -467,7 +468,7 @@ nearView.update(0, 5.1, null, 0);
 farView.update(0, -5.1, null, 0);
 loading.hidden = true;
 if (demo) startGame({ mode: 'match', level: 'normal', match: { pointsToWin: 11, bestOf: 3 } });
-else menu.show(false);
+else showHome();
 
 function nearInput(g: Game, dt: number): PlayerInput {
   const presses = [...keyboard.takePresses(), ...touch.takePresses()];
@@ -616,6 +617,54 @@ let lastBoard = '';
 const clock = new THREE.Clock();
 let acc = 0;
 
+/** Moves the four player models to where the rally has them. */
+function updatePlayers(r: Rally, dt: number): void {
+  const { near, far } = r.players;
+  nearView.update(near.x, near.z, r.swings.near, dt);
+  farView.update(far.x, far.z, r.swings.far, dt);
+  if (r.doubles) {
+    const [nm, fm] = [r.teams.near[1], r.teams.far[1]];
+    nearMate.update(nm.x, nm.z, r.swing('near', 1), dt);
+    farMate.update(fm.x, fm.z, r.swing('far', 1), dt);
+  }
+}
+
+/**
+ * Attract mode: a doubles match between four computer players, played behind the home
+ * screen and the room. A new one starts whenever it ends. Only feathers, dust, the odd
+ * cheer and quiet hit sounds come out of it; no score or call-outs.
+ */
+let attract: { game: Game; near: Ai; acc: number } | null = null;
+function stepAttract(dt: number): Game | null {
+  if (demo) return null;
+  if (!attract || attract.game.state === 'over') {
+    const seed = (Date.now() & 0xffff) + 1;
+    attract = {
+      game: new Game({ mode: 'match', level: 'hard', match: { pointsToWin: 21, bestOf: 1 }, format: 'doubles' }, seed),
+      near: new Ai('near', 'hard', seed + 7, 0, -HUMAN_BIAS),
+      acc: 0,
+    };
+    ensureCast();
+    nearMate.setVisible(true);
+    farMate.setVisible(true);
+    youRing.visible = false;
+  }
+  const a = attract;
+  a.acc += dt;
+  while (a.acc >= SIM_DT) {
+    a.game.step(SIM_DT, a.near.step(a.game.rally, SIM_DT));
+    a.acc -= SIM_DT;
+  }
+  for (const e of a.game.drain()) {
+    if (e.type === 'hit') {
+      particles.feathers(e.at, e.shot === 'smash' ? 0.9 : 0.3);
+      audio.hit(e.shot, e.quality, panOf(e.at.x) * 0.5, true);
+    } else if (e.type === 'land') particles.dust(e.at);
+    else if (e.type === 'point' && e.reason === 'in') crowd.cheer(0.5, 1.2);
+  }
+  return a.game;
+}
+
 renderer.setAnimationLoop(() => {
   const raw = clock.getDelta();
   const dt = Math.min(raw, 0.1);
@@ -648,18 +697,20 @@ renderer.setAnimationLoop(() => {
   }
   const gdt = paused ? 0 : dt * scale;
 
-  shuttleView.root.visible = g !== null;
-  if (g) {
+  // The home screen's backdrop plays whenever no match is on.
+  const shown = g ?? stepAttract(dt);
+  shuttleView.root.visible = shown !== null;
+  if (!g && shown) {
+    const r = shown.rally;
+    updatePlayers(r, dt);
+    shuttleView.update(r.pos, r.vel, null, r.phase === 'play', view.camera, dt);
+    if (shown.match) scoreboard.set(shown.match.score.near, shown.match.score.far);
+    if (!orbit) view.home(clock.elapsedTime, innerWidth > 720 && innerWidth / innerHeight > 1.2 ? 'left' : 'bottom');
+  } else if (g) {
     const r = g.rally;
-    const { near, far } = r.players;
-    nearView.update(near.x, near.z, r.swings.near, gdt);
-    farView.update(far.x, far.z, r.swings.far, gdt);
-    if (r.doubles) {
-      const [nm, fm] = [r.teams.near[1], r.teams.far[1]];
-      nearMate.update(nm.x, nm.z, r.swing('near', 1), gdt);
-      farMate.update(fm.x, fm.z, r.swing('far', 1), gdt);
-      youRing.position.set(near.x, 0.02, near.z);
-    }
+    const { near } = r.players;
+    updatePlayers(r, gdt);
+    if (r.doubles) youRing.position.set(near.x, 0.02, near.z);
     shuttleView.update(r.pos, r.vel, r.flight?.landing ?? null, r.phase === 'play', view.camera, gdt);
     squeaks(g, gdt);
     const board = g.match ? [g.match.score.near, g.match.score.far] : [r.hits, r.best];
@@ -677,13 +728,15 @@ renderer.setAnimationLoop(() => {
     farView.update(0, -5.1, null, dt);
     if (!orbit) view.update(0, 0, dt);
   }
+  if (g) attract = null;
   crowd.update(paused ? 0 : dt);
-  particles.update(paused ? 0 : (g ? gdt : dt));
+  particles.update(paused ? 0 : g ? gdt : dt);
   scoreboard.update(dt);
   ambience.update();
   music.update();
   touch.setVisible(!!g && !paused && !menu.visible && !roomScreen.visible && !hud.resultVisible && g.state !== 'over');
   quick.setInGame(!!g && g.state !== 'over');
+  document.body.classList.toggle('overlay', roomScreen.visible || hud.resultVisible);
   hud.update(dt);
   (sky.material as THREE.ShaderMaterial).uniforms.uTime.value += dt;
   post.render(dt);

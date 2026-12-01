@@ -4,7 +4,6 @@
 
 import type { Format, Level } from '../game/game';
 import { PEOPLE, type Room, type SeatId } from '../game/room';
-import { STYLE_NAMES, STYLES, type StyleName } from '../render/character';
 import { T } from './strings';
 
 const LEVELS: Level[] = ['easy', 'normal', 'hard'];
@@ -15,7 +14,6 @@ export type RoomEdit =
   | { kind: 'level'; seat: SeatId; level: Level }
   | { kind: 'points'; points: 11 | 21 }
   | { kind: 'bestOf'; bestOf: 1 | 3 }
-  | { kind: 'style'; style: StyleName }
   | { kind: 'name'; name: string }
   | { kind: 'character'; character: string };
 
@@ -57,7 +55,6 @@ export class RoomScreen {
           <div class="room-settings">
             <div class="menu-row"><span>${T.pointsPerGame}</span>${chips('points', [['11', '11'], ['21', '21']])}</div>
             <div class="menu-row"><span>${T.games}</span>${chips('bestOf', [['1', T.oneGame], ['3', T.bestOf3]])}</div>
-            <div class="menu-row"><span>${T.look}</span>${chips('style', STYLE_NAMES.map((s) => [s, STYLES[s].label]))}</div>
           </div>
           <div class="menu-actions">
             <button type="button" class="btn primary" data-act="start">${T.start} <kbd>Enter</kbd></button>
@@ -94,7 +91,6 @@ export class RoomScreen {
         if (key === 'format') this.onEdit({ kind: 'format', format: v as Format });
         if (key === 'points') this.onEdit({ kind: 'points', points: Number(v) as 11 | 21 });
         if (key === 'bestOf') this.onEdit({ kind: 'bestOf', bestOf: Number(v) as 1 | 3 });
-        if (key === 'style') this.onEdit({ kind: 'style', style: v as StyleName });
       }
       // Keep Space a shot key: buttons give up focus once used.
       if (button && !button.closest('.room-name')) button.blur();
@@ -114,9 +110,9 @@ export class RoomScreen {
     return document.activeElement === this.nameInput;
   }
 
-  show(room: Room, style: StyleName, pictures: Record<string, string>): void {
+  show(room: Room, pictures: Record<string, string>): void {
     this.el.hidden = false;
-    this.update(room, style, pictures);
+    this.update(room, pictures);
   }
 
   hide(): void {
@@ -125,9 +121,9 @@ export class RoomScreen {
   }
 
   /** Redraws everything from the room. */
-  update(room: Room, style: StyleName, pictures: Record<string, string>): void {
+  update(room: Room, pictures: Record<string, string>): void {
 
-    if (pictures !== this.pictures) {
+    {
       this.pictures = pictures;
       this.people.querySelectorAll<HTMLElement>('[data-person]').forEach((b) => {
         const src = pictures[b.dataset.person!];
@@ -159,7 +155,6 @@ export class RoomScreen {
     on('format', room.format);
     on('points', String(room.pointsToWin));
     on('bestOf', String(room.bestOf));
-    on('style', style);
     this.people.querySelectorAll<HTMLElement>('[data-person]').forEach((b) => {
       const mine = b.dataset.person === you.character;
       b.classList.toggle('on', mine);

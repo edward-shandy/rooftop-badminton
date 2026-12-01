@@ -1,9 +1,8 @@
 // What the player last chose, kept in the browser: singles or doubles, the computer's
-// level, match length, character look (A/B test), and their own name and character.
+// level, match length, and their own name and character.
 
 import type { Format, Level } from '../game/game';
 import { cleanName, isPerson } from '../game/room';
-import { STYLE_NAMES, type StyleName } from '../render/character';
 
 const STORE_KEY = 'rooftop-badminton:menu';
 
@@ -12,13 +11,11 @@ export interface Prefs {
   level: Level;
   points: 11 | 21;
   bestOf: 1 | 3;
-  /** Character look, for A/B testing the styles. */
-  style: StyleName;
   name: string;
   character: string;
 }
 
-const DEFAULTS: Prefs = { format: 'singles', level: 'normal', points: 11, bestOf: 1, style: 'chibi', name: '', character: 'ace' };
+const DEFAULTS: Prefs = { format: 'singles', level: 'normal', points: 11, bestOf: 1, name: '', character: 'ace' };
 
 export function loadPrefs(): Prefs {
   try {
@@ -32,7 +29,6 @@ export function loadPrefs(): Prefs {
       if (!['easy', 'normal', 'hard'].includes(p.level)) p.level = DEFAULTS.level;
       if (p.points !== 21) p.points = 11;
       if (p.bestOf !== 3) p.bestOf = 1;
-      if (!STYLE_NAMES.includes(p.style)) p.style = DEFAULTS.style;
       p.name = cleanName(String(p.name ?? ''));
       if (!isPerson(p.character)) p.character = DEFAULTS.character;
       return p;

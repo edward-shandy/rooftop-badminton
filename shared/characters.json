@@ -1,5 +1,5 @@
 {
-  "$comment": "Outfits for the Kenney Protagonists model. blender/build_skins.py writes one texture per entry in `skins` (painted from the base skin, or copied as is with `copy`). `styles` are the character looks the menu offers for A/B testing: who wears what, whether caps are worn, and whether the rig is given chibi proportions. Colours are sRGB hex; a null skin or hair keeps the base colour. `people` are the characters a player can pick in the room: their sporty kit (`skin`, a key of `skins`) and cap, and the original Kenney skin they wear in the Classic look (`classic`).",
+  "$comment": "Outfits for the Kenney Protagonists model. blender/build_skins.py writes one texture per entry in `skins` (painted from the base skin, or copied as is with `copy`). `styles` are the character looks the menu offers for A/B testing: who wears what, whether caps are worn, and whether the rig is given chibi proportions. Colours are sRGB hex; a null skin or hair keeps the base colour. `people` is everyone a player can pick, one flat list shown on one page: Kenney players (`model: kenney`, a `skin` from `skins`, an optional cap colour, and whether the rig gets chibi proportions).",
   "skins": {
     "skaterMaleA": {
       "base": "skaterMaleA",
@@ -194,72 +194,114 @@
     {
       "id": "ace",
       "name": "Ace",
+      "model": "kenney",
       "skin": "player",
       "cap": "#c26a44",
-      "classic": "skaterMaleA"
+      "chibi": true
     },
     {
       "id": "mira",
       "name": "Mira",
+      "model": "kenney",
       "skin": "cpu",
       "cap": "#f1e6d2",
-      "classic": "skaterFemaleA"
+      "chibi": true
     },
     {
       "id": "theo",
       "name": "Theo",
+      "model": "kenney",
       "skin": "fan0",
       "cap": "#e0b04a",
-      "classic": "criminalMaleA"
+      "chibi": true
     },
     {
       "id": "lena",
       "name": "Lena",
+      "model": "kenney",
       "skin": "fan1",
       "cap": "#2f3e5a",
-      "classic": "cyborgFemaleA"
+      "chibi": true
     },
     {
       "id": "max",
       "name": "Max",
+      "model": "kenney",
       "skin": "fan2",
       "cap": "#3f8f86",
-      "classic": "skaterMaleA"
+      "chibi": true
     },
     {
       "id": "ivy",
       "name": "Ivy",
+      "model": "kenney",
       "skin": "fan3",
       "cap": "#a99bc9",
-      "classic": "skaterFemaleA"
+      "chibi": true
     },
     {
       "id": "kofi",
       "name": "Kofi",
+      "model": "kenney",
       "skin": "fan4",
       "cap": "#f1e6d2",
-      "classic": "criminalMaleA"
+      "chibi": true
     },
     {
       "id": "sora",
       "name": "Sora",
+      "model": "kenney",
       "skin": "fan5",
       "cap": "#c26a44",
-      "classic": "cyborgFemaleA"
+      "chibi": true
     },
     {
       "id": "rafa",
       "name": "Rafa",
+      "model": "kenney",
       "skin": "fan6",
       "cap": "#e6a0a8",
-      "classic": "skaterMaleA"
+      "chibi": true
     },
     {
       "id": "nia",
       "name": "Nia",
+      "model": "kenney",
       "skin": "fan7",
       "cap": "#8fb7cf",
-      "classic": "skaterFemaleA"
+      "chibi": true
+    },
+    {
+      "id": "jay",
+      "name": "Jay",
+      "model": "kenney",
+      "skin": "skaterMaleA",
+      "cap": null,
+      "chibi": false
+    },
+    {
+      "id": "skye",
+      "name": "Skye",
+      "model": "kenney",
+      "skin": "skaterFemaleA",
+      "cap": null,
+      "chibi": false
+    },
+    {
+      "id": "rook",
+      "name": "Rook",
+      "model": "kenney",
+      "skin": "criminalMaleA",
+      "cap": null,
+      "chibi": false
+    },
+    {
+      "id": "nova",
+      "name": "Nova",
+      "model": "kenney",
+      "skin": "cyborgFemaleA",
+      "cap": null,
+      "chibi": false
     }
   ]
 }

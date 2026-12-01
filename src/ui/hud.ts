@@ -75,6 +75,11 @@ export class Hud {
     this.result.querySelector('[data-act="menu"]')!.textContent = text;
   }
 
+  /** Clears the match layer: no score, call-outs, hint or result (for the home screen). */
+  hideAll(): void {
+    for (const el of [this.rallyPill, this.scorePill, this.tag, this.result, this.banner, this.pop, this.hint]) el.hidden = true;
+  }
+
   /** Switches between the practice and match layouts. */
   setMode(mode: Mode, level: Level): void {
     this.rallyPill.hidden = mode !== 'practice';

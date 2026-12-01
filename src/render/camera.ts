@@ -53,6 +53,31 @@ export class BroadcastCamera {
     this.camera.updateProjectionMatrix();
   }
 
+  /**
+   * The home screen's shot: a slow drift around the court from behind the near baseline,
+   * swaying a little side to side and up and down. `panel` says where the home panel is:
+   * on the left (wide screens) the court is framed to its right; at the bottom (phones held
+   * upright) the camera looks further down so the court sits above it. `t` is in seconds.
+   */
+  home(t: number, panel: 'left' | 'bottom'): void {
+    const yaw = Math.sin(t * 0.045) * 0.24;
+    const radius = 15.5;
+    const height = 6.4 + Math.sin(t * 0.07) * 0.5;
+    const cx = 0;
+    const cz = 0.5;
+    this.camera.position.set(cx + Math.sin(yaw) * radius, height, cz + Math.cos(yaw) * radius);
+    // Aim past the court's centre (and to the left of it beside the panel), turned with the
+    // camera so the drift reads as one smooth move.
+    const side = panel === 'left' ? -2.8 : 0;
+    const ahead = panel === 'left' ? -6 : 3;
+    const ax = cx + side * Math.cos(yaw) + Math.sin(yaw) * ahead;
+    const az = cz - side * Math.sin(yaw) + Math.cos(yaw) * ahead;
+    this.camera.lookAt(ax, panel === 'left' ? 1.2 : -1.2, az);
+    // Snap the follow state back to the middle, so the first match frame starts centred.
+    this.x = 0;
+    this.z = 0;
+  }
+
   /** A short jolt, e.g. on a smash. Stronger shakes override weaker ones. */
   shake(amount: number, seconds = 0.25): void {
     const left = this.shakeLen > 0 ? this.shakeAmp * Math.max(0, 1 - this.shakeT / this.shakeLen) : 0;
