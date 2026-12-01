@@ -1,21 +1,15 @@
-// The room screen, between the start menu and a match: the room code, both teams' seats
-// (you, and the computer at a level of your choosing in every other seat), the match
-// settings, the character look, and your name and character.
+// The room screen, between the start menu and a match: the room code and invite link, both
+// teams' seats (you, friends who joined, and the computer at a level of your choosing in
+// every other seat), the match settings, and your name and character. Your team is always
+// the one on the left, whichever side of the net it plays.
 
 import type { Format, Level } from '../game/game';
-import { PEOPLE, type Room, type SeatId } from '../game/room';
+import { PEOPLE, type Room, type RoomEdit, type SeatId } from '../game/room';
 import { T } from './strings';
 
 const LEVELS: Level[] = ['easy', 'normal', 'hard'];
 
-/** What the player changed; the caller applies it to the room and redraws. */
-export type RoomEdit =
-  | { kind: 'format'; format: Format }
-  | { kind: 'level'; seat: SeatId; level: Level }
-  | { kind: 'points'; points: 11 | 21 }
-  | { kind: 'bestOf'; bestOf: 1 | 3 }
-  | { kind: 'name'; name: string }
-  | { kind: 'character'; character: string };
+export type { RoomEdit };
 
 export class RoomScreen {
   private readonly el: HTMLElement;
@@ -25,8 +19,17 @@ export class RoomScreen {
   private readonly people: HTMLElement;
   private readonly picked: HTMLElement;
   private readonly nameInput: HTMLInputElement;
+  private readonly startBtn: HTMLButtonElement;
+  private readonly note: HTMLElement;
+  private readonly copyBtn: HTMLButtonElement;
   private pictures: Record<string, string> = {};
+  /** Your seat in the room. */
+  private you: SeatId = 'near0';
+  /** Offline (this browser only), connecting to the server, or online. */
+  private status: 'offline' | 'connecting' | 'online' = 'offline';
+  private room: Room | null = null;
   onEdit: (edit: RoomEdit) => void = () => {};
+  onCopy: () => void = () => {};
   onStart: () => void = () => {};
   onBack: () => void = () => {};
 
@@ -42,7 +45,10 @@ export class RoomScreen {
             <h2 class="room-title"></h2>
             ${chips('format', [['singles', T.singles], ['doubles', T.doubles]])}
           </div>
-          <span class="room-code" title="${T.roomNote}">${T.room} <b></b></span>
+          <div class="room-share">
+            <span class="room-code" title="${T.roomNote}">${T.room} <b></b></span>
+            <button type="button" class="room-copy" data-act="copy" hidden>${T.copyInvite}</button>
+          </div>
         </header>
         <div class="room-panels">
           <section class="room-side near">
@@ -76,6 +82,9 @@ export class RoomScreen {
     this.picked = this.el.querySelector('.room-picked')!;
     this.people = this.el.querySelector('.people')!;
     this.nameInput = this.el.querySelector('.room-name input')!;
+    this.startBtn = this.el.querySelector('.room-start')!;
+    this.note = this.el.querySelector('.room-note')!;
+    this.copyBtn = this.el.querySelector('.room-copy')!;
 
     this.people.innerHTML = PEOPLE.map(
       (p) => `<button type="button" class="person" role="radio" data-person="${p.id}" aria-label="${p.name}"><img alt="" /><span>${p.name}</span></button>`,
@@ -86,7 +95,10 @@ export class RoomScreen {
       const button = el.closest('button');
       const act = el.closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'back') this.onBack();
-      if (act === 'start') this.onStart();
+      if (act === 'start' && !this.startBtn.disabled) this.onStart();
+      if (act === 'copy') this.onCopy();
+      const sit = el.closest<HTMLElement>('[data-sit]')?.dataset.sit;
+      if (sit) this.onEdit({ kind: 'seat', seat: sit as SeatId });
       const person = el.closest<HTMLElement>('[data-person]')?.dataset.person;
       if (person) this.onEdit({ kind: 'character', character: person });
       const level = el.closest<HTMLElement>('[data-level]');
@@ -117,9 +129,26 @@ export class RoomScreen {
     return document.activeElement === this.nameInput;
   }
 
-  show(room: Room, pictures: Record<string, string>): void {
+  show(room: Room, pictures: Record<string, string>, you: SeatId = this.you): void {
     this.el.hidden = false;
-    this.update(room, pictures);
+    this.update(room, pictures, you);
+  }
+
+  /** Whether Start can be pressed: not while a match is on, or while connecting. */
+  get canStart(): boolean {
+    return !this.startBtn.disabled;
+  }
+
+  /** Online status, shown under Start; the invite link only works online. */
+  setStatus(status: 'offline' | 'connecting' | 'online'): void {
+    this.status = status;
+    if (this.room) this.update(this.room, this.pictures);
+  }
+
+  /** Says the invite link was copied, for a moment. */
+  copied(): void {
+    this.copyBtn.textContent = T.copied;
+    setTimeout(() => (this.copyBtn.textContent = T.copyInvite), 1600);
   }
 
   hide(): void {
@@ -128,7 +157,9 @@ export class RoomScreen {
   }
 
   /** Redraws everything from the room. */
-  update(room: Room, pictures: Record<string, string>): void {
+  update(room: Room, pictures: Record<string, string>, you: SeatId = this.you): void {
+    this.room = room;
+    this.you = you;
 
     {
       this.pictures = pictures;
@@ -141,33 +172,62 @@ export class RoomScreen {
     this.el.classList.toggle('doubles', room.format === 'doubles');
     this.title.textContent = room.format === 'doubles' ? `${T.doubles} 2v2` : `${T.singles} 1v1`;
     this.code.textContent = room.code;
-    const you = room.seats.find((s) => s.human)!;
-    for (const side of ['near', 'far'] as const) {
-      this.teams[side].innerHTML = room.seats
+    const mine = room.seats.find((s) => s.id === you) ?? room.seats[0];
+    const online = this.status === 'online';
+    // Your team on the left: the near side, or the far side for its players online.
+    const order = mine.side === 'near' ? (['near', 'far'] as const) : (['far', 'near'] as const);
+    order.forEach((side, i) => {
+      const panel = this.teams[i === 0 ? 'near' : 'far'];
+      panel.innerHTML = room.seats
         .filter((s) => s.side === side)
         .map((s) => {
-          const tag = s.human
-            ? `<span class="seat-tag you">${T.youTag}</span>`
-            : `<div class="seat-levels" role="radiogroup">${LEVELS.map(
-                (l) =>
-                  `<button type="button" data-seat="${s.id}" data-level="${l}" class="${s.level === l ? 'on' : ''}" aria-pressed="${s.level === l}">${T.level[l]}</button>`,
-              ).join('')}</div>`;
-          const name = s.human ? s.name || T.namePlaceholder : `${s.name} <small>${T.cpuTag}</small>`;
-          return `<div class="seat${s.human ? ' mine' : ''}"><img alt="" src="${this.pictures[s.character] ?? ''}" /><div class="seat-info"><b>${name}</b>${tag}</div></div>`;
+          const me = s.id === you;
+          let tag: string;
+          if (me) tag = `<span class="seat-tag you">${T.youTag}</span>`;
+          else if (s.human) tag = `<span class="seat-tag">${T.playerTag}</span>`;
+          else {
+            tag = `<div class="seat-levels" role="radiogroup">${LEVELS.map(
+              (l) =>
+                `<button type="button" data-seat="${s.id}" data-level="${l}" class="${s.level === l ? 'on' : ''}" aria-pressed="${s.level === l}">${T.level[l]}</button>`,
+            ).join('')}</div>`;
+            if (online && !room.playing) tag += `<button type="button" class="seat-sit" data-sit="${s.id}">${T.sitHere}</button>`;
+          }
+          const name = s.human ? escapeHtml(s.name) || T.namePlaceholder : `${escapeHtml(s.name)} <small>${T.cpuTag}</small>`;
+          return `<div class="seat${me ? ' mine' : s.human ? ' friend' : ''}"><img alt="" src="${this.pictures[s.character] ?? ''}" /><div class="seat-info"><b>${name}</b>${tag}</div></div>`;
         })
         .join('');
-    }
+    });
+    this.copyBtn.hidden = !online;
+    this.startBtn.disabled = this.status === 'connecting' || !!room.playing;
+    const people = room.seats.filter((s) => s.human).length;
+    this.note.textContent = room.playing
+      ? T.matchOn
+      : this.status === 'connecting'
+        ? T.roomConnecting
+        : this.status === 'offline'
+          ? T.roomOffline
+          : people > 1
+            ? T.startAll
+            : T.roomNote;
     const on = (key: string, v: string) =>
       this.el.querySelectorAll<HTMLElement>(`.chips[data-key="${key}"] button`).forEach((b) => b.classList.toggle('on', b.dataset.v === v));
     on('format', room.format);
     on('points', String(room.pointsToWin));
     on('bestOf', String(room.bestOf));
-    this.people.querySelectorAll<HTMLElement>('[data-person]').forEach((b) => {
-      const mine = b.dataset.person === you.character;
-      b.classList.toggle('on', mine);
-      b.setAttribute('aria-checked', String(mine));
+    this.people.querySelectorAll<HTMLButtonElement>('[data-person]').forEach((b) => {
+      const id = b.dataset.person;
+      const picked = id === mine.character;
+      b.classList.toggle('on', picked);
+      b.setAttribute('aria-checked', String(picked));
+      // A character another person in the room wears cannot be picked.
+      const worn = room.seats.some((s) => s.human && s.id !== you && s.character === id);
+      b.disabled = worn;
     });
-    if (!this.typing) this.nameInput.value = you.name;
-    this.picked.textContent = PEOPLE.find((p) => p.id === you.character)?.name ?? '';
+    if (!this.typing) this.nameInput.value = mine.name;
+    this.picked.textContent = PEOPLE.find((p) => p.id === mine.character)?.name ?? '';
   }
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

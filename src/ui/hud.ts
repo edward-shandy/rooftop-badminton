@@ -26,6 +26,8 @@ export class Hud {
   private popTimer = 0;
   private bannerTimer = 0;
   private lastScore = '';
+  /** Who the other team is called: 'CPU', or 'Rivals' online against people. */
+  private them = T.cpu;
   onAgain: () => void = () => {};
   onMenu: () => void = () => {};
 
@@ -36,7 +38,7 @@ export class Hud {
        <div class="score-pill" hidden>
          <div class="who near"><span class="avatar">${T.you}</span><span class="games"></span></div>
          <b class="pts near">0</b><b class="pts far">0</b>
-         <div class="who far"><span class="games"></span><span class="avatar cpu">${T.cpu}<small></small></span></div>
+         <div class="who far"><span class="games"></span><span class="avatar cpu"><span class="them">${T.cpu}</span><small></small></span></div>
        </div>
        <div class="score-tag" hidden></div>
        <div class="pop" hidden></div>
@@ -80,6 +82,16 @@ export class Hud {
     for (const el of [this.rallyPill, this.scorePill, this.tag, this.result, this.banner, this.pop, this.hint]) el.hidden = true;
   }
 
+  /**
+   * Who the other team is: the computer (at `level`), or people online, named on the
+   * scoreboard by `names` and called 'Rivals' in the call-outs.
+   */
+  setRivals(names: string | null): void {
+    this.them = names ? T.rivalsWord : T.cpu;
+    this.scorePill.querySelector('.them')!.textContent = names ?? T.cpu;
+    this.cpuLevel.style.display = names === null ? '' : 'none';
+  }
+
   /** Switches between the practice and match layouts. */
   setMode(mode: Mode, level: Level): void {
     this.rallyPill.hidden = mode !== 'practice';
@@ -121,7 +133,7 @@ export class Hud {
       const gp = match.gamePoint;
       const isMatchPoint = gp && match.games[gp] + 1 >= match.gamesToWin;
       if (match.deuce) tag = T.deuce;
-      else if (gp) tag = isMatchPoint ? (gp === 'near' ? T.matchPoint : T.cpuMatchPoint) : gp === 'near' ? T.gamePoint : T.cpuGamePoint;
+      else if (gp) tag = isMatchPoint ? (gp === 'near' ? T.matchPoint : T.cpuMatchPoint(this.them)) : gp === 'near' ? T.gamePoint : T.cpuGamePoint(this.them);
     }
     this.tag.textContent = tag;
     this.tag.hidden = !tag;
@@ -167,12 +179,12 @@ export class Hud {
     else if (reason === 'net') big = T.net;
     else if (reason === 'out') big = T.out;
     else if (mode === 'practice') big = winner === 'near' ? T.in : T.missed;
-    else big = winner === 'near' ? T.point : T.cpuPoint;
-    let sub = mode === 'match' ? (winner === 'near' ? T.yourPoint : T.cpusPoint) : '';
+    else big = winner === 'near' ? T.point : T.cpuPoint(this.them);
+    let sub = mode === 'match' ? (winner === 'near' ? T.yourPoint : T.cpusPoint(this.them)) : '';
     if (reason === 'fault') sub = T.faultSub;
     if (gameWon) {
       big = T.game;
-      sub = T.gameSub(gameWon === 'near', score);
+      sub = T.gameSub(gameWon === 'near', score, this.them);
     }
     this.banner.querySelector('.big')!.textContent = big;
     this.sub.textContent = sub;

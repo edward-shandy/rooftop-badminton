@@ -73,3 +73,42 @@ describe('room', () => {
     expect(cleanName('a\u0000b{c}')).toBe('abc');
   });
 });
+
+describe('Rooms with several people', () => {
+  it('seats newcomers on the emptier team and says when it is full', async () => {
+    const { createRoom, seatPerson, humans } = await import('./room');
+    const room = createRoom('ABCD', 'doubles', { name: 'Ann', character: 'ace' });
+    expect(seatPerson(room, { name: 'Bo', character: 'mira' })).toBe('far0');
+    expect(seatPerson(room, { name: 'Cy', character: 'theo' })).toBe('far1');
+    expect(seatPerson(room, { name: 'Di', character: 'ace' })).toBe('near1');
+    expect(humans(room)).toHaveLength(4);
+    // Ace was taken by Ann, so Di wears another character.
+    expect(room.seats.find((s) => s.id === 'near1')!.character).not.toBe('ace');
+    expect(seatPerson(room, { name: 'Ed', character: 'ivy' })).toBeNull();
+  });
+
+  it('gives a seat back to the computer and lets people move', async () => {
+    const { createRoom, seatPerson, freeSeat, moveSeat, gameConfig } = await import('./room');
+    const room = createRoom('ABCD', 'doubles', { name: 'Ann', character: 'ace' });
+    seatPerson(room, { name: 'Bo', character: 'mira' });
+    expect(gameConfig(room).humans).toEqual(['near0', 'far0']);
+    expect(moveSeat(room, 'far0', 'near1')).toBe('near1');
+    expect(gameConfig(room).humans).toEqual(['near0', 'near1']);
+    expect(moveSeat(room, 'near1', 'near0')).toBe('near1'); // taken
+    freeSeat(room, 'near1');
+    const seat = room.seats.find((s) => s.id === 'near1')!;
+    expect(seat.human).toBe(false);
+    expect(seat.name).not.toBe('Bo');
+  });
+
+  it('will not switch to singles with three people in, nor share a character', async () => {
+    const { createRoom, seatPerson, setFormat, setCharacter } = await import('./room');
+    const room = createRoom('ABCD', 'doubles', { name: 'Ann', character: 'ace' });
+    seatPerson(room, { name: 'Bo', character: 'mira' });
+    seatPerson(room, { name: 'Cy', character: 'theo' });
+    expect(setFormat(room, 'singles')).toBe(false);
+    expect(room.format).toBe('doubles');
+    setCharacter(room, 'far0', 'ace');
+    expect(room.seats.find((s) => s.id === 'far0')!.character).toBe('mira');
+  });
+});

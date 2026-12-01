@@ -1,14 +1,22 @@
-// Cloudflare deploy: the game is a static site. `npm run build` writes it to dist/ and Workers
-// serves those files as assets; there is no Worker script yet (online play in phase 2 adds one).
-// Having this file also stops `wrangler deploy` from trying to auto-configure the project.
+// Cloudflare deploy: `npm run build` writes the game to dist/, served as static assets. The
+// Worker (src/server) only answers room sockets at /ws/CODE; each room code is one Durable
+// Object that keeps the room and runs its online matches. Keep this file: without it
+// `wrangler deploy` tries to auto-configure the project and fails on the Vite config.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "rooftop-badminton",
-  "compatibility_date": "2026-11-27",
+  "main": "src/server/index.ts",
+  "compatibility_date": "2026-11-20",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    // Room sockets must reach the Worker, not the single-page fallback.
+    "run_worker_first": ["/ws/*"]
   },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "RoomHost" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomHost"] }],
   "observability": {
     "enabled": true
   }

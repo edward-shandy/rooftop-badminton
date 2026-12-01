@@ -1,14 +1,14 @@
-// A room: who sits in which seat, the match settings, and the code friends will use to
-// join (online play comes later; for now a room lives in one browser). Singles has two
-// seats, doubles four: near0 and near1 are your team, far0 and far1 the other. An empty
-// seat is played by the computer at the level set on it.
-// Pure logic: no Three.js or DOM, so the online server can run the same rules.
+// A room: who sits in which seat, the match settings, and the code friends use to join.
+// Singles has two seats, doubles four: near0 and near1 are one team, far0 and far1 the
+// other. A seat nobody sits in is played by the computer at the level set on it.
+// Offline the room lives in one browser; online the server keeps it (src/server).
+// Pure logic: no Three.js or DOM, so the online server runs the same rules.
 
 import characters from '../../shared/characters.json';
 import type { Side } from './court';
-import type { Format, GameConfig, Level } from './game';
+import type { Format, GameConfig, Level, SeatId } from './game';
 
-export type SeatId = 'near0' | 'near1' | 'far0' | 'far1';
+export type { SeatId };
 
 export interface Seat {
   id: SeatId;
@@ -27,6 +27,8 @@ export interface Room {
   pointsToWin: 11 | 21;
   bestOf: 1 | 3;
   seats: Seat[];
+  /** Online: a match is being played right now (the room waits until it ends). */
+  playing?: boolean;
 }
 
 export interface Person {
@@ -121,8 +123,10 @@ function seat(id: SeatId, level: Level): Seat {
  * person in a doubles-only seat moves to the first free seat on their side); computer
  * seats keep their level.
  */
-export function setFormat(room: Room, format: Format): void {
-  if (room.format === format) return;
+export function setFormat(room: Room, format: Format): boolean {
+  if (room.format === format) return true;
+  // Singles has room for two people.
+  if (SEATS[format].length < humans(room).length) return false;
   const old = room.seats;
   room.format = format;
   room.seats = SEATS[format].map((id) => {
@@ -134,6 +138,50 @@ export function setFormat(room: Room, format: Format): void {
     if (free) Object.assign(free, { human: true, name: person.name, character: person.character });
   }
   fillComputerSeats(room);
+  return true;
+}
+
+/** The seats people sit in. */
+export function humans(room: Room): Seat[] {
+  return room.seats.filter((s) => s.human);
+}
+
+/**
+ * Seats someone who joins: on the team with fewer people (the other team first when
+ * even), or null when every seat is taken. A character another person wears is swapped
+ * for a free one.
+ */
+export function seatPerson(room: Room, person: Player): SeatId | null {
+  const count = (side: Side) => room.seats.filter((s) => s.side === side && s.human).length;
+  const order = room.seats.filter((s) => !s.human).sort((a, b) => count(a.side) - count(b.side) || (a.side === b.side ? 0 : a.side === 'far' ? -1 : 1) || a.slot - b.slot);
+  const free = order[0];
+  if (!free) return null;
+  free.human = true;
+  free.name = cleanName(person.name);
+  free.character = '';
+  pickCharacter(room, free, person.character);
+  return free.id;
+}
+
+/** Someone left: their seat goes back to the computer. */
+export function freeSeat(room: Room, id: SeatId): void {
+  const s = room.seats.find((x) => x.id === id);
+  if (!s || !s.human) return;
+  s.human = false;
+  s.character = '';
+  fillComputerSeats(room);
+}
+
+/** A person moves to a seat the computer plays; returns the seat they end up in. */
+export function moveSeat(room: Room, from: SeatId, to: SeatId): SeatId {
+  const a = room.seats.find((x) => x.id === from);
+  const b = room.seats.find((x) => x.id === to);
+  if (!a || !b || !a.human || b.human) return from;
+  const level = b.level;
+  Object.assign(b, { human: true, name: a.name, character: a.character });
+  Object.assign(a, { human: false, character: '', level });
+  fillComputerSeats(room);
+  return to;
 }
 
 export function setLevel(room: Room, id: SeatId, level: Level): void {
@@ -141,13 +189,27 @@ export function setLevel(room: Room, id: SeatId, level: Level): void {
   if (s && !s.human) s.level = level;
 }
 
-/** Picks a character for a seat; a computer seat wearing it gives it up. */
+/**
+ * Picks a character for a seat; a computer seat wearing it gives it up. One another person
+ * already wears cannot be picked.
+ */
 export function setCharacter(room: Room, id: SeatId, character: string): void {
   const s = room.seats.find((x) => x.id === id);
   if (!s || !isPerson(character)) return;
+  if (room.seats.some((o) => o !== s && o.human && o.character === character)) return;
   s.character = character;
   for (const other of room.seats) {
     if (other !== s && !other.human && other.character === character) other.character = '';
+  }
+  fillComputerSeats(room);
+}
+
+/** A newcomer's character: their pick if no other person wears it, else the first free one. */
+function pickCharacter(room: Room, s: Seat, wanted: string): void {
+  const worn = new Set(room.seats.filter((o) => o !== s && o.human).map((o) => o.character));
+  s.character = isPerson(wanted) && !worn.has(wanted) ? wanted : (PEOPLE.find((p) => !worn.has(p.id))?.id ?? PEOPLE[0].id);
+  for (const other of room.seats) {
+    if (other !== s && !other.human && other.character === s.character) other.character = '';
   }
   fillComputerSeats(room);
 }
@@ -172,16 +234,69 @@ function fillComputerSeats(room: Room): void {
   }
 }
 
+/** A change someone in the room asks for. */
+export type RoomEdit =
+  | { kind: 'format'; format: Format }
+  | { kind: 'level'; seat: SeatId; level: Level }
+  | { kind: 'points'; points: 11 | 21 }
+  | { kind: 'bestOf'; bestOf: 1 | 3 }
+  | { kind: 'name'; name: string }
+  | { kind: 'character'; character: string }
+  /** Move to a seat the computer plays. */
+  | { kind: 'seat'; seat: SeatId };
+
+const LEVELS: readonly Level[] = ['easy', 'normal', 'hard'];
+const SEAT_NAMES: readonly string[] = ['near0', 'near1', 'far0', 'far1'];
+
+/**
+ * Applies an edit from the person in seat `by` (checked: an edit from the network can be
+ * anything). Returns the seat that person is in afterwards.
+ */
+export function applyEdit(room: Room, by: SeatId, edit: RoomEdit): SeatId {
+  const e = edit as Partial<Record<string, unknown>>;
+  switch (edit?.kind) {
+    case 'format':
+      if (e.format === 'singles' || e.format === 'doubles') {
+        // A person in a doubles-only seat moves; people never share a character, so that
+        // tells where they went.
+        const wears = room.seats.find((s) => s.id === by)?.character;
+        setFormat(room, e.format);
+        return room.seats.find((s) => s.human && s.character === wears)?.id ?? by;
+      }
+      return by;
+    case 'level':
+      if (SEAT_NAMES.includes(e.seat as string) && LEVELS.includes(e.level as Level)) setLevel(room, e.seat as SeatId, e.level as Level);
+      return by;
+    case 'points':
+      if (e.points === 11 || e.points === 21) room.pointsToWin = e.points;
+      return by;
+    case 'bestOf':
+      if (e.bestOf === 1 || e.bestOf === 3) room.bestOf = e.bestOf;
+      return by;
+    case 'name':
+      if (typeof e.name === 'string') setName(room, by, e.name.slice(0, 64));
+      return by;
+    case 'character':
+      if (typeof e.character === 'string') setCharacter(room, by, e.character);
+      return by;
+    case 'seat':
+      return SEAT_NAMES.includes(e.seat as string) ? moveSeat(room, by, e.seat as SeatId) : by;
+    default:
+      return by;
+  }
+}
+
 /** The match this room plays. */
 export function gameConfig(room: Room): GameConfig {
   const levels: Partial<Record<SeatId, Level>> = {};
   for (const s of room.seats) if (!s.human) levels[s.id] = s.level;
-  const opponent = room.seats.find((s) => s.side === 'far' && !s.human);
+  const opponent = room.seats.find((s) => s.side === 'far' && !s.human) ?? room.seats.find((s) => !s.human);
   return {
     mode: 'match',
     level: opponent?.level ?? 'normal',
     match: { pointsToWin: room.pointsToWin, bestOf: room.bestOf },
     format: room.format,
     seatLevels: levels,
+    humans: humans(room).map((s) => s.id),
   };
 }

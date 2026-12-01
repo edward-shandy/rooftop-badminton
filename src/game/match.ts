@@ -24,6 +24,16 @@ export interface PointResult {
   matchWinner: Side | null;
 }
 
+/** A match's progress as plain data (see `Match.snapshot`). */
+export interface MatchSnap {
+  score: Record<Side, number>;
+  games: Record<Side, number>;
+  history: Record<Side, number>[];
+  server: Side;
+  winner: Side | null;
+  rightCourt: Record<Side, 0 | 1>;
+}
+
 export class Match {
   readonly config: MatchConfig;
   /** Points in the current game. */
@@ -47,6 +57,44 @@ export class Match {
   ) {
     this.config = config;
     this.server = firstServer;
+  }
+
+  snapshot(): MatchSnap {
+    return {
+      score: { ...this.score },
+      games: { ...this.games },
+      history: this.history.map((g) => ({ ...g })),
+      server: this.server,
+      winner: this.winner,
+      rightCourt: { ...this.rightCourt },
+    };
+  }
+
+  restore(s: MatchSnap): void {
+    this.score = { ...s.score };
+    this.games = { ...s.games };
+    this.history = s.history.map((g) => ({ ...g }));
+    this.server = s.server;
+    this.winner = s.winner;
+    this.rightCourt = { ...s.rightCourt };
+  }
+
+  /**
+   * The same match seen from the other team: near and far swapped. The far team's players
+   * online see themselves as the near team, so the scoreboard and calls read the right way.
+   */
+  mirrored(): Match {
+    const m = new Match(this.config, this.server, this.doubles);
+    const swap = <T>(r: Record<Side, T>): Record<Side, T> => ({ near: r.far, far: r.near });
+    m.restore({
+      score: swap(this.score),
+      games: swap(this.games),
+      history: this.history.map(swap),
+      server: this.server === 'near' ? 'far' : 'near',
+      winner: this.winner && (this.winner === 'near' ? 'far' : 'near'),
+      rightCourt: swap(this.rightCourt),
+    });
+    return m;
   }
 
   /** The player in a team's right or left service court. Always 0 in singles. */

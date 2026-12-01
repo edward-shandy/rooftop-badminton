@@ -184,6 +184,12 @@ export class QuickMenu {
     this.onToggle(open);
   }
 
+  /** Online matches cannot be restarted (or paused) by one player. */
+  setRestartable(on: boolean): void {
+    const b = this.panel.querySelector<HTMLElement>('[data-act="restart"]');
+    if (b) b.hidden = !on;
+  }
+
   /** Shows the resume/restart/quit actions only while a game is on. */
   setInGame(on: boolean): void {
     if (this.gameActions.hidden === !on) return;

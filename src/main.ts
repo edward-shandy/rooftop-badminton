@@ -7,10 +7,14 @@ import { Music } from './audio/music';
 import { isIn, type Side } from './game/court';
 import type { PlayerState } from './game/player';
 import { Ai, HUMAN_BIAS } from './game/ai';
-import { Game, type Format, type GameConfig, type GameEvent } from './game/game';
-import { cleanName, createRoom, gameConfig, isRoomCode, newCode, PEOPLE, setCharacter, setFormat, setLevel, setName, type Room, type SeatId } from './game/room';
-import type { PlayerInput, Rally } from './game/rally';
-import { SIM_DT } from './game/shuttle';
+import { Game, seatOf, sideOfSeat, slotOfSeat, type Format, type GameConfig, type GameEvent } from './game/game';
+import { applyEdit, cleanName, createRoom, gameConfig, humans, isRoomCode, newCode, PEOPLE, setFormat, type Room, type RoomEdit, type SeatId } from './game/room';
+import { other, type PlayerInput, type Rally } from './game/rally';
+import { SIM_DT, type Vec3 } from './game/shuttle';
+import { toWire } from './net/host';
+import { Online, roomBeforeReload, type Refusal } from './net/online';
+import { Predictor } from './net/predict';
+import type { ServerMessage, WireInput, WireMove } from './net/protocol';
 import { Tutorial } from './game/tutorial';
 import { racketColumn } from './game/shots';
 import { buzzHit } from './input/haptics';
@@ -34,7 +38,7 @@ import { Menu } from './ui/menu';
 import { PerfMeter } from './ui/perfMeter';
 import { loadPrefs, savePrefs } from './ui/prefs';
 import { QuickMenu } from './ui/quickMenu';
-import { RoomScreen, type RoomEdit } from './ui/roomScreen';
+import { RoomScreen } from './ui/roomScreen';
 import { T } from './ui/strings';
 import { Zoom } from './ui/zoom';
 
@@ -150,13 +154,38 @@ let game: Game | null = null;
 let lastConfig: GameConfig | null = null;
 let paused = false;
 let demoAi: Ai | null = null;
+/** The four player models, by where they are drawn: your team near the camera. */
 let nearView!: PlayerView;
 let farView!: PlayerView;
 /** Doubles partners: yours (near) and the far team's second player. Hidden in singles. */
 let nearMate!: PlayerView;
 let farMate!: PlayerView;
-/** Every player view of a side, first player first. */
-const viewsOf = (side: Side) => (side === 'near' ? [nearView, nearMate] : [farView, farMate]);
+
+/**
+ * Online: the room's server connection, your seat, and the match running ahead of the
+ * server (src/net). Offline you are near0 and `net` is null.
+ */
+const online = new Online();
+let mySeat: SeatId = 'near0';
+let net: Predictor | null = null;
+/**
+ * You play the far team (online): everything is drawn turned around, so you always look
+ * from behind your own team. Game positions are flipped on the way to the screen and your
+ * movement on the way back; the game itself never changes.
+ */
+let flip = false;
+const mySide = (): Side => sideOfSeat(mySeat);
+const mySlot = (): number => slotOfSeat(mySeat);
+const isMe = (side: Side, slot: number) => side === mySide() && slot === mySlot();
+/** A game side as drawn: 'near' is always your team. */
+const shownSide = (side: Side): Side => (flip ? other(side) : side);
+const shownX = (x: number) => (flip ? -x : x);
+const shownXZ = (p: { x: number; z: number }) => (flip ? { x: -p.x, z: -p.z } : { x: p.x, z: p.z });
+const shown3 = (p: Vec3): Vec3 => (flip ? { x: -p.x, y: p.y, z: -p.z } : p);
+/** The seat drawn in a spot: the same seat, or its opposite number when turned around. */
+const seatIn = (spot: SeatId): SeatId => (flip ? seatOf(other(sideOfSeat(spot)), slotOfSeat(spot)) : spot);
+/** The models of a team (by game side), first player first. */
+const viewsOf = (side: Side) => (shownSide(side) === 'near' ? [nearView, nearMate] : [farView, farMate]);
 
 /** A ring at your feet in doubles, so you can tell yourself from your partner. */
 const youRing = new THREE.Mesh(
@@ -236,6 +265,15 @@ function hideDoubles(): void {
 }
 
 function startGame(config: GameConfig): void {
+  // A match in this browser: you in the seat the config gives you (near0 unless you sat
+  // elsewhere in your room), the computer everywhere else.
+  net = null;
+  setSeat(config.humans?.[0] ?? 'near0');
+  beginGame(new Game(config, (Date.now() & 0xffff) + 1), config);
+}
+
+/** Puts a game on court: the models, the HUD and the counters. */
+function beginGame(g: Game, config: GameConfig): void {
   hud.setMenuLabel(config.mode === 'match' && room ? T.backToRoom : T.backToMenu);
   ensureCast();
   tutorial = null;
@@ -243,10 +281,12 @@ function startGame(config: GameConfig): void {
   coach.hide();
   lastConfig = config;
   Object.assign(stats, { longest: 0, perfect: 0, smashes: 0, winners: 0 });
-  game = new Game(config, (Date.now() & 0xffff) + 1);
+  game = g;
   demoAi = demo ? new Ai('near', 'hard', 3, 0, -HUMAN_BIAS) : null;
   paused = false;
   hud.setMode(config.mode, config.level);
+  hud.setRivals(rivalNames());
+  quick.setRestartable(!net);
   shuttleView.resetTrail();
   keyboard.takePresses();
   for (const v of [nearView, farView, nearMate, farMate]) {
@@ -281,6 +321,7 @@ const practiceConfig = (): GameConfig => ({ mode: 'practice', level: prefs.level
 /** Starts a game, with the tutorial first if it has never been played. */
 const play = (config: GameConfig) => (tutorialDone() || demo ? startGame(config) : startTutorial(config));
 quick.onHowTo = () => {
+  if (net) leaveGame(); // the computer takes your seat in the online match
   const next = afterTutorial ?? (game && lastConfig ? lastConfig : room ? gameConfig(room) : practiceConfig());
   menu.hide();
   roomScreen.hide();
@@ -292,15 +333,22 @@ menu.onResume = () => {
 };
 // Opening the hamburger menu pauses a game; closing it carries on.
 quick.onToggle = (open) => {
-  if (game && game.state !== 'over') paused = open;
+  // Online the match goes on for everyone: the menu opens over it.
+  if (game && game.state !== 'over' && !net) paused = open;
 };
 quick.onRestart = () => {
+  if (net) return;
   if (tutorial && afterTutorial) startTutorial(afterTutorial);
   else if (lastConfig) startGame(lastConfig);
 };
 /** Leaves a game: back to the room it came from, or to the start menu. */
 function leaveGame(): void {
   const fromRoom = lastConfig?.mode === 'match' && room !== null;
+  if (net) {
+    // The computer plays your seat until the match ends; you wait in the room.
+    if (game && game.state !== 'over') online.send({ type: 'leave' });
+    net = null;
+  }
   game = null;
   hud.hideAll();
   hideDoubles();
@@ -313,7 +361,9 @@ function leaveGame(): void {
 quick.onQuit = leaveGame;
 hud.onAgain = () => {
   (document.activeElement as HTMLElement | null)?.blur();
-  if (lastConfig) startGame(lastConfig);
+  // Online, everyone gathers in the room again before the next match.
+  if (net) leaveGame();
+  else if (lastConfig) startGame(lastConfig);
 };
 hud.onMenu = leaveGame;
 
@@ -336,7 +386,7 @@ addEventListener('keydown', (e) => {
 // the sound until the player comes back.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    if (game && game.state !== 'over' && !menu.visible && !roomScreen.visible && !demo) quick.setOpen(true);
+    if (game && game.state !== 'over' && !menu.visible && !roomScreen.visible && !demo && !net) quick.setOpen(true);
     void audio.ctx?.suspend();
   } else void audio.ctx?.resume();
 });
@@ -362,7 +412,7 @@ const [, characters] = await Promise.all([loadRooftop(scene, renderer), loadChar
 let crowd!: Crowd;
 /** Who plays each seat: the room's picks, or (without a room) you and a few defaults. */
 function castOf(): Record<SeatId, string> {
-  const mine = room?.seats.find((x) => x.human)?.character ?? prefs.character;
+  const mine = room?.seats.find((x) => x.id === mySeat)?.character ?? prefs.character;
   const others = PEOPLE.map((p) => p.id).filter((id) => id !== mine);
   const cast: Record<SeatId, string> = { near0: mine, near1: others[2], far0: others[0], far1: others[1] };
   for (const seat of room?.seats ?? []) cast[seat.id] = seat.character;
@@ -374,7 +424,7 @@ let castKey = '';
 /** Builds the four players (and, for a new look, the crowd) unless they are already right. */
 function ensureCast(): void {
   const cast = castOf();
-  const key = `${characters.kaykit ? 'k' : ''}${JSON.stringify(cast)}`;
+  const key = `${characters.kaykit ? 'k' : ''}${flip ? 'f' : ''}${JSON.stringify(cast)}`;
   if (key === castKey) return;
   castKey = key;
   dressCast(characters, cast);
@@ -382,9 +432,9 @@ function ensureCast(): void {
 
 function dressCast(asset: CharacterAsset, cast: Record<SeatId, string>): void {
   for (const v of [nearView, farView, nearMate, farMate]) v?.dispose();
-  const make = (side: Side, seat: SeatId) => {
+  const make = (side: Side, spot: SeatId) => {
     // A Chef Intern character still loading stands in as Ace until the crew arrives.
-    const l = lookOf(cast[seat]);
+    const l = lookOf(cast[seatIn(spot)]);
     return new PlayerView(side, asset, lookReady(asset, l) ? l : lookOf('ace'));
   };
   nearView = make('near', 'near0');
@@ -413,67 +463,211 @@ function showHome(): void {
   menu.show(false);
 }
 
+/** Your seat changed (joined a room, moved, or back offline): turn the view to match. */
+function setSeat(seat: SeatId): void {
+  mySeat = seat;
+  flip = sideOfSeat(seat) === 'far';
+}
+
+/** The other team by name when people play in it (online), or null against the computer. */
+function rivalNames(): string | null {
+  const people = lastConfig?.humans ?? [];
+  if (!net || !room) return null;
+  const them = room.seats.filter((s) => s.side !== mySide());
+  if (!them.some((s) => people.includes(s.id))) return null;
+  return them.map((s) => s.name || T.namePlaceholder).join(' & ');
+}
+
 function showRoom(): void {
   menu.hide();
-  roomScreen.show(room!, pictures());
+  setSeat(online.active && online.you ? online.you : 'near0');
+  roomScreen.setStatus(online.connected ? 'online' : online.active ? 'connecting' : 'offline');
+  roomScreen.show(room!, pictures(), mySeat);
   ensureCast();
 }
 
-/** Opens the room for a format: a new one the first time, the same code after that. */
+const hello = () => ({ name: prefs.name, character: prefs.character });
+
+/**
+ * Opens the room for a format: a new one the first time, the same one after that. It goes
+ * online at once so friends can join with the code; without a server it stays in this
+ * browser and plays exactly as before.
+ */
 function openRoom(format: Format): void {
   prefs.format = format;
   savePrefs(prefs);
-  if (!room) {
+  if (room && online.active) {
+    roomScreen.onEdit({ kind: 'format', format });
+  } else if (!room) {
+    setSeat('near0');
     room = createRoom(newCode(), format, { name: prefs.name, character: prefs.character }, prefs.level);
     room.pointsToWin = prefs.points;
     room.bestOf = prefs.bestOf;
+    goOnline();
   } else setFormat(room, format);
   showRoom();
 }
 
+/** Opens the local room on the server under its code. */
+function goOnline(): void {
+  const r = room!;
+  online.connect(r.code, 'create', { ...hello(), format: r.format, level: prefs.level, points: r.pointsToWin, bestOf: r.bestOf });
+}
+
+/** Joining a friend's room from the home screen. */
+let joining: string | null = null;
+
+online.onRoom = (r, you) => {
+  const first = joining !== null;
+  joining = null;
+  room = r;
+  setSeat(you);
+  if (first) {
+    menu.showJoinNote(null);
+    menu.hide();
+    roomScreen.setStatus('online');
+    roomScreen.show(r, pictures(), you);
+  } else if (roomScreen.visible) roomScreen.update(r, pictures(), you);
+  ensureCast();
+};
+online.onStatus = (status) => {
+  if (roomScreen.visible) roomScreen.setStatus(status === 'open' ? 'online' : 'connecting');
+};
+online.onRefused = (why: Refusal) => {
+  const code = joining ?? room?.code ?? '';
+  if (joining) {
+    joining = null;
+    const note = why === 'missing' ? T.roomMissing(code) : why === 'full' ? T.roomFull(code) : T.unreachable;
+    menu.showJoinNote(note, 'warn');
+    return;
+  }
+  if (why === 'taken' && room) {
+    // Someone else's room already has this code: same room, new code.
+    room.code = newCode();
+    goOnline();
+    if (roomScreen.visible) roomScreen.update(room, pictures(), mySeat);
+    return;
+  }
+  if (why === 'unreachable' && room && !game) {
+    // No server (or no network): the room carries on in this browser only.
+    roomScreen.setStatus('offline');
+    return;
+  }
+  // Lost the room (connection gone for good, or another tab took over): home, and say so.
+  const wasOnline = net !== null || (room !== null && humans(room).length > 1) || why === 'replaced';
+  net = null;
+  if (room && wasOnline) {
+    room = null;
+    setSeat('near0');
+    if (game) {
+      game = null;
+      hud.hideAll();
+      hideDoubles();
+    }
+    roomScreen.hide();
+    showHome();
+    menu.showJoinNote(why === 'replaced' ? T.replaced : T.connectionLost, 'warn');
+  } else if (room) roomScreen.setStatus('offline');
+};
+online.onMessage = (m: ServerMessage) => {
+  if (m.type === 'start') startOnline(m);
+  else if (m.type === 'state') {
+    if (!net) return;
+    net.receive(m);
+    serverClock = { tick: m.tick, at: performance.now() };
+    // The server's word on everything but your own hits, which were shown as you made them.
+    let events = m.events.map((e) => e.event).filter((e) => !((e.type === 'hit' || e.type === 'whiff') && isMe(e.side, e.slot)));
+    // A tab in the background draws nothing: keep only what it must show on coming back,
+    // not a burst of every hit sound since.
+    if (performance.now() - lastFrameAt > 500) events = events.filter((e) => e.type === 'matchOver');
+    pendingServerEvents.push(...events);
+  } else if (m.type === 'end') {
+    // The match was abandoned (everyone else left): back to the room. A finished match
+    // keeps its result card up until you leave it.
+    if (net && game && game.state !== 'over' && !hud.resultVisible) leaveGame();
+  }
+};
+
 roomScreen.onEdit = (edit: RoomEdit) => {
   const r = room!;
-  if (edit.kind === 'format') {
-    setFormat(r, edit.format);
-    prefs.format = menu.lastFormat = edit.format;
-  } else if (edit.kind === 'level') {
-    setLevel(r, edit.seat, edit.level);
-    if (edit.seat === 'far0') prefs.level = edit.level;
-  } else if (edit.kind === 'points') prefs.points = r.pointsToWin = edit.points;
-  else if (edit.kind === 'bestOf') prefs.bestOf = r.bestOf = edit.bestOf;
-  else if (edit.kind === 'name') {
-    setName(r, 'near0', edit.name);
-    prefs.name = cleanName(edit.name);
-  } else if (edit.kind === 'character') {
-    setCharacter(r, 'near0', edit.character);
-    prefs.character = edit.character;
-  }
-  const rebuilt = edit.kind === 'character';
+  // Your own picks are remembered for next time, online or not.
+  if (edit.kind === 'format') prefs.format = menu.lastFormat = edit.format;
+  else if (edit.kind === 'level' && edit.seat === seatOf(other(mySide()), 0)) prefs.level = edit.level;
+  else if (edit.kind === 'points') prefs.points = edit.points;
+  else if (edit.kind === 'bestOf') prefs.bestOf = edit.bestOf;
+  else if (edit.kind === 'name') prefs.name = cleanName(edit.name);
+  else if (edit.kind === 'character') prefs.character = edit.character;
   savePrefs(prefs);
+  if (online.connected) {
+    // The server applies it and sends the room back to everyone.
+    online.send({ type: 'edit', edit });
+    if (edit.kind !== 'name') return;
+  }
+  setSeat(applyEdit(r, mySeat, edit));
   // The name box redraws itself as you type; everything else redraws from the room.
-  roomScreen.update(r, pictures());
+  roomScreen.update(r, pictures(), mySeat);
   ensureCast();
   // Your new character steps up with a racket raised.
-  if (rebuilt) nearView.celebrate('point');
+  if (edit.kind === 'character') viewsOf(mySide())[mySlot()].celebrate('point');
 };
 roomScreen.onStart = () => {
+  if (!roomScreen.canStart) return;
+  // With friends in the room the server runs the match; alone, it runs right here.
+  if (online.connected && humans(room!).length > 1) {
+    online.send({ type: 'start' });
+    return;
+  }
   roomScreen.hide();
   play(gameConfig(room!));
 };
 roomScreen.onBack = () => {
   roomScreen.hide();
+  if (online.active) {
+    // Leaving an online room frees your seat; the next room gets a new code.
+    online.leave();
+    room = null;
+    setSeat('near0');
+  }
   showHome();
 };
+roomScreen.onCopy = () => {
+  const link = `${location.origin}${location.pathname}?room=${room!.code}`;
+  navigator.clipboard?.writeText(link).then(
+    () => roomScreen.copied(),
+    () => prompt(T.copyInvite, link),
+  );
+};
 menu.onRoom = openRoom;
-// Joining by code: your own room opens; anyone else's needs online play, which comes next.
+// Joining by code: your own room opens; anyone else's is looked up on the server.
 menu.onJoin = (code) => {
   if (room?.code === code) {
     menu.hide();
     showRoom();
-  } else menu.showJoinNote(T.joinSoon(code));
+    return;
+  }
+  if (online.active) online.leave();
+  room = null;
+  joining = code;
+  menu.showJoinNote(T.joining(code));
+  online.connect(code, 'join', hello());
 };
 menu.onHowTo = () => quick.onHowTo();
 menu.onPractice = () => play(practiceConfig());
+
+/** An online match starts (or carries on, after a reconnect) from the server's state. */
+function startOnline(m: Extract<ServerMessage, { type: 'start' }>): void {
+  if (!online.you || !m.config.humans?.includes(online.you)) return; // the next one is yours
+  setSeat(online.you);
+  net = new Predictor(m.config, m.seed, mySeat, m.tick, m.snap);
+  serverClock = { tick: m.tick, at: performance.now() };
+  pendingServerEvents.length = 0;
+  outbox.length = 0;
+  lastSent = null;
+  menu.hide();
+  roomScreen.hide();
+  quick.setOpen(false);
+  beginGame(net.game, m.config);
+}
 
 const scoreboard = new Scoreboard();
 scene.add(scoreboard.root);
@@ -486,10 +680,17 @@ if (params.has('room')) {
   // Strict: the link must carry a whole code (case, spaces and dashes aside), not
   // something that merely cleans up into one.
   const invited = (params.get('room') ?? '').toUpperCase().replace(/[\s-]/g, '');
+  // The link has done its job: a reload should not join it again (the tab remembers its room).
+  params.delete('room');
+  history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}${location.hash}`);
   if (isRoomCode(invited)) {
     menu.setJoinCode(invited);
     menu.onJoin(invited);
   } else menu.showJoinNote(T.badInvite, 'warn');
+} else {
+  // Reloaded while in an online room: straight back into it (and its match, if one is on).
+  const before = roomBeforeReload();
+  if (before && isRoomCode(before)) menu.onJoin(before);
 }
 // The Chef Intern crew (2.7 MB) loads behind the first screen; until then anyone who picked
 // one of them is drawn as Ace.
@@ -503,14 +704,70 @@ loadKayKit(characters)
 if (demo) startGame({ mode: 'match', level: 'normal', match: { pointsToWin: 11, bestOf: 3 } });
 else showHome();
 
-function nearInput(g: Game, dt: number): PlayerInput {
+/**
+ * Your input for the next step, in game terms. Turned around (you on the far team) the
+ * keys still mean screen directions: left/right and towards/away are flipped for the game,
+ * and the aim (always from your own view) is given explicitly.
+ */
+function myInput(g: Game, dt: number): PlayerInput {
   const presses = [...keyboard.takePresses(), ...touch.takePresses()];
   if (demoAi) return demoAi.step(g.rally, dt);
   // The joystick wins while it is held; otherwise the keys.
   const stick = touch.move();
   const move = stick.x !== 0 || stick.forward !== 0 ? stick : keyboard.move();
   lastMove = move;
-  return { move, presses };
+  if (!flip) return { move, presses };
+  return { move: { x: -move.x, forward: -move.forward, run: move.run }, presses, aim: move.x || null };
+}
+
+/**
+ * Online timing. The browser runs ahead of the server by the round trip plus a little, so
+ * an input for tick t reaches the server before it plays tick t. `serverClock` is the
+ * server's tick when its last state arrived.
+ */
+let serverClock = { tick: 0, at: 0 };
+const LEAD_TICKS = 3;
+/** Ticks the browser should have simulated by now. */
+function targetTick(now: number): number {
+  return serverClock.tick + (online.rtt + (now - serverClock.at)) / 1000 / SIM_DT + LEAD_TICKS;
+}
+/** Server events waiting for the next frame, and inputs waiting to be sent. */
+const pendingServerEvents: GameEvent[] = [];
+const outbox: WireInput[] = [];
+let lastSent: WireMove | null = null;
+
+/** One online step: your input goes into the game here and out to the server. */
+function stepOnline(n: Predictor, input: PlayerInput): GameEvent[] {
+  const w = toWire(input);
+  const changed = !lastSent || w.x !== lastSent.x || w.f !== lastSent.f || w.r !== lastSent.r || w.a !== lastSent.a;
+  if (changed || input.presses.length) {
+    outbox.push({ t: n.tick, ...w, ...(input.presses.length ? { p: [...input.presses] } : {}) });
+    lastSent = w;
+  }
+  // Only your own hits and misses show at once; the server tells about everything else.
+  return n.advance(input).filter((e) => (e.type === 'hit' || e.type === 'whiff') && isMe(e.side, e.slot));
+}
+
+/** Runs the online match up to where it should be; returns what happened. */
+function runOnline(n: Predictor, dt: number): GameEvent[] {
+  const events: GameEvent[] = [];
+  const behind = targetTick(performance.now()) - n.tick;
+  let steps: number;
+  if (behind > 24) steps = Math.min(Math.floor(behind), 60); // catch up at once
+  else if (behind < -24) steps = 0; // far ahead: wait for the server
+  else {
+    // Close: run a touch faster or slower until in step.
+    acc += dt * (1 + Math.max(-0.25, Math.min(0.25, behind * 0.03)));
+    steps = Math.floor(acc / SIM_DT);
+    acc -= steps * SIM_DT;
+  }
+  for (let i = 0; i < steps; i++) events.push(...stepOnline(n, myInput(n.game, SIM_DT)));
+  if (outbox.length) {
+    online.send({ type: 'input', inputs: outbox.splice(0) });
+  }
+  n.ease(dt);
+  events.push(...pendingServerEvents.splice(0));
+  return events;
 }
 
 /** Left/right placement of a sound from its court x. */
@@ -519,64 +776,67 @@ const panOf = (x: number) => Math.max(-0.8, Math.min(0.8, x / 5));
 /** Seconds the simulation stays frozen for a hit-stop. */
 let freeze = 0;
 
-function handleEvents(g: Game): GameEvent[] {
-  const events = g.drain();
+function handleEvents(g: Game, events: GameEvent[]): GameEvent[] {
   for (const e of events) {
     if (e.type === 'hit') {
       // Call-outs, stats and the buzz are for your own hits, not your doubles partner's.
-      const mine = e.side === 'near' && e.slot === 0;
+      const mine = isMe(e.side, e.slot);
       if (mine && !e.shot.startsWith('serve')) {
         if (e.quality === 'perfect') stats.perfect++;
         if (e.shot === 'smash') stats.smashes++;
       }
       hud.hit(mine ? 'near' : 'far', e.shot, e.quality);
       if (mine && touch.active && quick.settings.vibration && !demo) buzzHit(e.shot, e.quality);
-      audio.hit(e.shot, e.quality, panOf(e.at.x), e.side === 'far');
+      audio.hit(e.shot, e.quality, panOf(shownX(e.at.x)), shownSide(e.side) === 'far');
       const hard = e.shot === 'smash' ? 1 : e.shot === 'clear' || e.shot === 'serveHigh' ? 0.55 : 0.2;
-      particles.feathers(e.at, Math.min(1, hard + (e.quality === 'perfect' ? 0.3 : 0)));
-      // Hit-stop and a jolt: the game holds its breath on a smash.
-      if (e.shot === 'smash') {
+      particles.feathers(shown3(e.at), Math.min(1, hard + (e.quality === 'perfect' ? 0.3 : 0)));
+      // Hit-stop and a jolt: the game holds its breath on a smash (online the game cannot
+      // stop, so only the jolt).
+      if (e.shot === 'smash' && net) view.shake(e.quality === 'perfect' ? 0.12 : 0.07);
+      else if (e.shot === 'smash') {
         freeze = Math.max(freeze, e.quality === 'perfect' ? 0.09 : 0.05);
         view.shake(e.quality === 'perfect' ? 0.12 : 0.07);
-      } else if (e.quality === 'perfect' && e.shot === 'clear' && e.side === 'near') {
+      } else if (e.quality === 'perfect' && e.shot === 'clear' && mine && !net) {
         freeze = Math.max(freeze, 0.04);
       }
     } else if (e.type === 'whiff') {
-      if (e.side === 'near' && e.slot === 0) hud.whiff();
-      audio.whiff(panOf(g.rally.teams[e.side][e.slot].x));
-    } else if (e.type === 'net') audio.net(panOf(e.at.x));
+      if (isMe(e.side, e.slot)) hud.whiff();
+      audio.whiff(panOf(shownX(g.rally.teams[e.side][e.slot].x)));
+    } else if (e.type === 'net') audio.net(panOf(shownX(e.at.x)));
     else if (e.type === 'land') {
       stats.longest = Math.max(stats.longest, g.rally.hits);
-      if (e.reason === 'in' && e.winner === 'near') stats.winners++;
-      audio.land(panOf(e.at.x), e.side === 'far');
-      particles.dust(e.at);
+      if (e.reason === 'in' && e.winner === mySide()) stats.winners++;
+      audio.land(panOf(shownX(e.at.x)), shownSide(e.side) === 'far');
+      particles.dust(shownXZ(e.at));
     } else if (e.type === 'serveReady') shuttleView.resetTrail();
     else if (e.type === 'point') {
+      // Everything from your team's point of view: 'near' is you.
+      const winner = shownSide(e.winner);
       const last = g.match?.history.at(-1);
-      const gameWon = e.result?.gameWinner ?? null;
-      const score = gameWon && last ? `${last.near}–${last.far}` : '';
-      hud.point(e.winner, e.reason, g.config.mode, gameWon, score);
+      const gameWon = e.result?.gameWinner ? shownSide(e.result.gameWinner) : null;
+      const score = gameWon && last ? (flip ? `${last.far}–${last.near}` : `${last.near}–${last.far}`) : '';
+      hud.point(winner, e.reason, g.config.mode, gameWon, score);
       for (const v of viewsOf(e.winner)) v.celebrate('point');
       // The crowd is on the player's side: louder for their points and for games.
-      const power = gameWon ? 1 : e.winner === 'near' ? 0.9 : 0.45;
+      const power = gameWon ? 1 : winner === 'near' ? 0.9 : 0.45;
       const seconds = gameWon ? 2.6 : 1.4;
       crowd.cheer(power, seconds);
       if (e.reason === 'out' || e.reason === 'net') audio.crowd('ooh', 0.9);
-      if (e.winner === 'near' || gameWon) audio.crowd('cheer', power, seconds);
+      if (winner === 'near' || gameWon) audio.crowd('cheer', power, seconds);
       if (!e.result?.matchWinner) {
         if (gameWon) audio.fanfare('game');
-        else audio.pointChime(e.winner === 'near');
+        else audio.pointChime(winner === 'near');
       }
     } else if (e.type === 'matchOver') {
-      const won = e.winner === 'near';
-      for (const v of viewsOf('near')) v.celebrate(won ? 'win' : 'lose');
-      for (const v of viewsOf('far')) v.celebrate(won ? 'lose' : 'win');
+      const won = e.winner === mySide();
+      for (const v of viewsOf(mySide())) v.celebrate(won ? 'win' : 'lose');
+      for (const v of viewsOf(other(mySide()))) v.celebrate(won ? 'lose' : 'win');
       crowd.cheer(won ? 1 : 0.6, 5);
       audio.fanfare(won ? 'win' : 'lose');
       audio.crowd('cheer', won ? 1 : 0.5, 4);
       if (won) particles.confetti();
       if (demo) setTimeout(() => startGame(lastConfig!), 3000);
-      else hud.showResult(g.match!, stats);
+      else hud.showResult(flip ? g.match!.mirrored() : g.match!, stats);
     }
   }
   return events;
@@ -611,6 +871,7 @@ let flightId = -1;
 let flightClock = 0;
 function slowMo(g: Game): boolean {
   const r = g.rally;
+  if (net) return false; // online the game keeps the server's time
   if (!g.match || g.match.gamePoint === null || r.phase !== 'play' || !r.flight || r.flight.hitNet) return false;
   const remaining = r.flight.time - flightClock;
   if (remaining <= 0 || remaining > 0.55) return false;
@@ -638,7 +899,7 @@ function squeaks(g: Game, dt: number): void {
     const fast = Math.max(Math.hypot(vx, vz), Math.hypot(f.vx, f.vz));
     f.cool -= dt;
     if (accel > 28 && fast > 2.2 && f.cool <= 0) {
-      audio.squeak(panOf(p.x), side === 'far');
+      audio.squeak(panOf(shownX(p.x)), shownSide(side) === 'far');
       f.cool = 0.35;
     }
     Object.assign(f, { x: p.x, z: p.z, vx, vz });
@@ -650,15 +911,18 @@ let lastBoard = '';
 const clock = new THREE.Clock();
 let acc = 0;
 
+/** Where a player is drawn: online with what is left of a correction, turned around for the far team. */
+function drawnAt(r: Rally, side: Side, slot: number): { x: number; z: number } {
+  return shownXZ(net && r === net.game.rally ? net.player(side, slot) : r.teams[side][slot]);
+}
+
 /** Moves the four player models to where the rally has them. */
 function updatePlayers(r: Rally, dt: number): void {
-  const { near, far } = r.players;
-  nearView.update(near.x, near.z, r.swings.near, dt);
-  farView.update(far.x, far.z, r.swings.far, dt);
-  if (r.doubles) {
-    const [nm, fm] = [r.teams.near[1], r.teams.far[1]];
-    nearMate.update(nm.x, nm.z, r.swing('near', 1), dt);
-    farMate.update(fm.x, fm.z, r.swing('far', 1), dt);
+  for (const side of ['near', 'far'] as const) {
+    for (let slot = 0; slot < r.size; slot++) {
+      const at = drawnAt(r, side, slot);
+      viewsOf(side)[slot].update(at.x, at.z, r.swing(side, slot), dt);
+    }
   }
 }
 
@@ -683,7 +947,7 @@ function stageLobby(dt: number): void {
     v.standAt(spot[0], spot[1], spot[2]);
     v.update(spot[0], spot[1], null, dt);
   }
-  const mine = spots.near0!;
+  const mine = spots[seatOf('near', mySlot())] ?? spots.near0!;
   youRing.visible = true;
   youRing.position.set(mine[0], 0.02, mine[1]);
 }
@@ -724,32 +988,40 @@ function stepAttract(dt: number): Game | null {
   return a.game;
 }
 
+/** When the last frame ran (frames stop while the tab is in the background). */
+let lastFrameAt = 0;
+
 renderer.setAnimationLoop(() => {
+  lastFrameAt = performance.now();
   const raw = clock.getDelta();
   const dt = Math.min(raw, 0.1);
   if (!document.hidden) {
     adaptive.sample(raw);
+    perf.setPing(online.connected ? online.rtt : null);
     perf.sample(raw, adaptive.pixelRatio);
   }
   const g = game;
   // Game time runs slower in slow motion and stops during a hit-stop; the camera and the
   // HUD keep real time.
   let scale = 1;
-  if (g && !paused) {
+  if (g && net) {
+    // Online: the match keeps the server's time; no pause, slow motion or hit-stop.
+    updateTutorial(g, handleEvents(g, runOnline(net, dt)), dt);
+  } else if (g && !paused) {
     if (freeze > 0) {
       freeze -= dt;
       scale = 0;
     } else if (slowMo(g)) scale = 0.4;
     acc += dt * scale;
     while (acc >= SIM_DT) {
-      g.step(SIM_DT, nearInput(g, SIM_DT));
+      g.step(SIM_DT, { [mySeat]: myInput(g, SIM_DT) });
       acc -= SIM_DT;
       if (g.rally.flightId !== flightId) {
         flightId = g.rally.flightId;
         flightClock = 0;
       } else flightClock += SIM_DT;
     }
-    updateTutorial(g, handleEvents(g), dt);
+    updateTutorial(g, handleEvents(g, g.drain()), dt);
   } else {
     acc = 0;
     keyboard.takePresses();
@@ -777,21 +1049,23 @@ renderer.setAnimationLoop(() => {
     if (!orbit) view.home(clock.elapsedTime, innerWidth > 720 && innerWidth / innerHeight > 1.2 ? 'left' : 'bottom');
   } else if (g) {
     const r = g.rally;
-    const { near } = r.players;
+    const me = drawnAt(r, mySide(), mySlot());
     updatePlayers(r, gdt);
-    if (r.doubles) youRing.position.set(near.x, 0.02, near.z);
-    shuttleView.update(r.pos, r.vel, r.flight?.landing ?? null, r.phase === 'play', view.camera, gdt);
+    if (r.doubles) youRing.position.set(me.x, 0.02, me.z);
+    const landing = r.flight?.landing;
+    shuttleView.update(shown3(net ? net.shuttle() : r.pos), shown3(r.vel), landing ? shownXZ(landing) : null, r.phase === 'play', view.camera, gdt);
     squeaks(g, gdt);
-    const board = g.match ? [g.match.score.near, g.match.score.far] : [r.hits, r.best];
+    const m = g.match && flip ? g.match.mirrored() : g.match;
+    const board = m ? [m.score.near, m.score.far] : [r.hits, r.best];
     scoreboard.set(board[0], board[1]);
     const boardKey = board.join('-');
     if (lastBoard && boardKey !== lastBoard && g.match) audio.flip();
     lastBoard = boardKey;
-    if (g.match) hud.setScore(g.match, r.phase === 'serve');
+    if (m) hud.setScore(m, r.phase === 'serve');
     else hud.setRally(r.hits, r.best);
-    hud.showServeHint(!paused && !demo && r.phase === 'serve' && r.server === 'near' && r.serverSlot === 0 && g.state === 'playing' && tutorial?.step !== 'serve' && tutorial?.step !== 'move');
+    hud.showServeHint(!paused && !demo && r.phase === 'serve' && isMe(r.server, r.serverSlot) && g.state === 'playing' && tutorial?.step !== 'serve' && tutorial?.step !== 'move');
     if (orbit) orbit.update();
-    else view.update(near.x, near.z, dt);
+    else view.update(me.x, me.z, dt);
   } else {
     nearView.update(0, 5.1, null, dt);
     farView.update(0, -5.1, null, dt);

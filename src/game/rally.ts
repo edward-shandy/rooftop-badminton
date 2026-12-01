@@ -77,6 +77,33 @@ export interface PlayerInput {
   aim?: number | null;
 }
 
+/**
+ * Everything a rally is, as plain data: what an online server sends so a browser can carry
+ * on from exactly where the server is (see `Rally.snapshot` and `Rally.restore`).
+ */
+export interface RallySnap {
+  phase: Phase;
+  server: Side;
+  serverSlot: number;
+  receiverSlot: number;
+  court: Court | null;
+  /** [x, z] of every player, by side and slot. */
+  teams: Record<Side, [number, number][]>;
+  pos: [number, number, number];
+  vel: [number, number, number];
+  lastHitter: Side | null;
+  lastHitterSlot: number;
+  lastShot: ShotType | null;
+  flight: Flight | null;
+  flightId: number;
+  hits: number;
+  best: number;
+  swings: Record<Side, (Swing | null)[]>;
+  aims: Record<Side, (number | null)[]>;
+  netTouched: boolean;
+  rng: number;
+}
+
 /** One player's input, or one per player of the team (missing ones stand still). */
 export type TeamInput = PlayerInput | PlayerInput[];
 
@@ -210,6 +237,65 @@ export class Rally {
       for (let slot = 0; slot < this.size; slot++) this.advanceSwing(side, slot, dt);
     }
     this.advanceShuttle(dt);
+  }
+
+  snapshot(): RallySnap {
+    const sides = <T>(f: (side: Side) => T): Record<Side, T> => ({ near: f('near'), far: f('far') });
+    const f = this.flight;
+    return {
+      phase: this.phase,
+      server: this.server,
+      serverSlot: this.serverSlot,
+      receiverSlot: this.receiverSlot,
+      court: this.court,
+      teams: sides((side) => this.teams[side].map((p): [number, number] => [p.x, p.z])),
+      pos: [this.pos.x, this.pos.y, this.pos.z],
+      vel: [this.vel.x, this.vel.y, this.vel.z],
+      lastHitter: this.lastHitter,
+      lastHitterSlot: this.lastHitterSlot,
+      lastShot: this.lastShot,
+      flight: f && { ...f, landing: { ...f.landing }, crossing: f.crossing && { ...f.crossing } },
+      flightId: this.flightId,
+      hits: this.hits,
+      best: this.best,
+      swings: sides((side) => this.swingOf[side].map((w) => w && { ...w })),
+      aims: sides((side) => [...this.aims[side]]),
+      netTouched: this.netTouched,
+      rng: this.rng.state,
+    };
+  }
+
+  /** Takes on a snapshot (of a rally the same size); pending events are dropped. */
+  restore(s: RallySnap): void {
+    this.phase = s.phase;
+    this.server = s.server;
+    this.serverSlot = s.serverSlot;
+    this.receiverSlot = s.receiverSlot;
+    this.court = s.court;
+    for (const side of ['near', 'far'] as const) {
+      this.teams[side].forEach((p, slot) => {
+        const at = s.teams[side][slot];
+        if (at) [p.x, p.z] = at;
+      });
+      for (let slot = 0; slot < this.size; slot++) {
+        const w = s.swings[side][slot];
+        this.swingOf[side][slot] = w ? { ...w } : null;
+        this.aims[side][slot] = s.aims[side][slot] ?? null;
+      }
+    }
+    [this.pos.x, this.pos.y, this.pos.z] = s.pos;
+    [this.vel.x, this.vel.y, this.vel.z] = s.vel;
+    this.lastHitter = s.lastHitter;
+    this.lastHitterSlot = s.lastHitterSlot;
+    this.lastShot = s.lastShot;
+    const f = s.flight;
+    this.flight = f && { ...f, landing: { ...f.landing }, crossing: f.crossing && { ...f.crossing } };
+    this.flightId = s.flightId;
+    this.hits = s.hits;
+    this.best = s.best;
+    this.netTouched = s.netTouched;
+    this.rng.state = s.rng;
+    this.events = [];
   }
 
   /** Where the racket column of a player is right now. */
