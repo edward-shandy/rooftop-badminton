@@ -18,7 +18,7 @@ import { Keyboard } from './input/keyboard';
 import { preventPageZoom, TouchControls } from './input/touch';
 import { AdaptiveResolution, resolutionLevels } from './render/adaptive';
 import { BroadcastCamera } from './render/camera';
-import { loadCharacterAsset, lookOf, type CharacterAsset } from './render/character';
+import { loadCharacterAsset, loadKayKit, lookOf, lookReady, type CharacterAsset } from './render/character';
 import { Crowd } from './render/crowd';
 import { Particles } from './render/particles';
 import { PlayerView } from './render/playerView';
@@ -371,7 +371,7 @@ let castKey = '';
 /** Builds the four players (and, for a new look, the crowd) unless they are already right. */
 function ensureCast(): void {
   const cast = castOf();
-  const key = JSON.stringify(cast);
+  const key = `${characters.kaykit ? 'k' : ''}${JSON.stringify(cast)}`;
   if (key === castKey) return;
   castKey = key;
   dressCast(characters, cast);
@@ -380,8 +380,9 @@ function ensureCast(): void {
 function dressCast(asset: CharacterAsset, cast: Record<SeatId, string>): void {
   for (const v of [nearView, farView, nearMate, farMate]) v?.dispose();
   const make = (side: Side, seat: SeatId) => {
+    // A Chef Intern character still loading stands in as Ace until the crew arrives.
     const l = lookOf(cast[seat]);
-    return new PlayerView(side, asset, l.skin, l.cap, l.chibi);
+    return new PlayerView(side, asset, lookReady(asset, l) ? l : lookOf('ace'));
   };
   nearView = make('near', 'near0');
   farView = make('far', 'far0');
@@ -467,6 +468,15 @@ scene.add(scoreboard.root);
 nearView.update(0, 5.1, null, 0);
 farView.update(0, -5.1, null, 0);
 loading.hidden = true;
+// The Chef Intern crew (2.7 MB) loads behind the first screen; until then anyone who picked
+// one of them is drawn as Ace.
+loadKayKit(characters)
+  .then(() => {
+    ensureCast();
+    if (roomScreen.visible && room) roomScreen.update(room, pictures());
+    if (menu.visible) showHome();
+  })
+  .catch((err) => console.warn('Chef Intern characters failed to load', err));
 if (demo) startGame({ mode: 'match', level: 'normal', match: { pointsToWin: 11, bestOf: 3 } });
 else showHome();
 

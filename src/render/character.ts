@@ -1,8 +1,14 @@
-// Shared character pieces: loading the Kenney Protagonists model and its outfits, cloning a
-// rigged copy with its own animation mixer, a cap on the head, and helpers to pose bones on
-// top of the animation clips.
+// Shared character pieces: loading the two character families and their outfits, cloning a
+// rigged copy with its own animation mixer, and helpers to pose bones on top of the clips.
+//
+// Kenney Protagonists: one model, painted outfits, an optional cap and chibi proportions.
+// KayKit Adventurers (the Chef Intern crew): four bodies (knight, barbarian, mage, rogue),
+// animal heads and tails from Chef Intern, dressed in badminton kit: a coloured jersey,
+// shorts and socks, and a headband. Both are posed through the same canonical bone names
+// (the Kenney ones), so the swing and celebration code works on either.
 
 import * as THREE from 'three';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import characters from '../../shared/characters.json';
@@ -15,17 +21,44 @@ export type StyleName = keyof typeof characters.styles;
 export const STYLES = characters.styles;
 export const STYLE_NAMES = Object.keys(characters.styles) as StyleName[];
 
-/** How a pickable Kenney character (shared/characters.json `people`) looks. */
-export interface Look {
-  skin: SkinName;
-  cap: string | null;
-  chibi: boolean;
-}
+export type KayBase = 'knight' | 'barbarian' | 'mage' | 'rogue';
+const KAY_BASES: KayBase[] = ['knight', 'barbarian', 'mage', 'rogue'];
+
+/** How a character looks (shared/characters.json `people`). */
+export type Look =
+  | { model: 'kenney'; skin: SkinName; cap: string | null; chibi: boolean }
+  | { model: 'kaykit'; base: KayBase; head: string | null; hips: string | null; jersey: string; arms: string | null; legs: string; band: string | null };
+
+type PersonData = { model: string; skin?: string; cap?: string | null; chibi?: boolean; base?: string; head?: string | null; hips?: string | null; jersey?: string; arms?: string | null; legs?: string; band?: string | null };
 
 export function lookOf(person: string): Look {
-  const p = characters.people.find((x) => x.id === person) ?? characters.people[0];
-  return { skin: p.skin as SkinName, cap: p.cap, chibi: p.chibi };
+  const p = (characters.people.find((x) => x.id === person) ?? characters.people[0]) as PersonData;
+  if (p.model === 'kaykit') {
+    return { model: 'kaykit', base: p.base as KayBase, head: p.head ?? null, hips: p.hips ?? null, jersey: p.jersey!, arms: p.arms ?? null, legs: p.legs!, band: p.band ?? null };
+  }
+  return { model: 'kenney', skin: p.skin as SkinName, cap: p.cap ?? null, chibi: !!p.chibi };
 }
+
+/** Whether a look can be built yet: the KayKit crew loads after the first screen. */
+export const lookReady = (asset: CharacterAsset, look: Look) => look.model === 'kenney' || asset.kaykit !== null;
+
+/** The canonical (Kenney) bone names, as named in the KayKit rig (the loader drops dots). */
+const KAY_BONES: Record<string, string> = {
+  RightArm: 'upperarmr',
+  RightForeArm: 'lowerarmr',
+  RightHand: 'wristr',
+  LeftArm: 'upperarml',
+  LeftForeArm: 'lowerarml',
+  LeftHand: 'wristl',
+  Spine: 'spine',
+  Neck: 'head',
+  Head: 'head',
+  LeftUpLeg: 'upperlegl',
+  RightUpLeg: 'upperlegr',
+  Hips: 'hips',
+};
+/** KayKit height on court, metres: chibi, so a little shorter than the Kenney model. */
+const KAY_HEIGHT = 1.42;
 
 /**
  * Chibi proportions, as bone scales on top of the clips: a big head on a short body with
@@ -45,6 +78,16 @@ export interface CharacterAsset {
   skins: Record<SkinName, THREE.Texture>;
   /** Uniform scale that makes the model HEIGHT metres tall. */
   scale: number;
+  /** The KayKit crew, once loaded (see loadKayKit). */
+  kaykit: KayAsset | null;
+}
+
+export interface KayAsset {
+  bases: Record<KayBase, GLTF>;
+  /** Scale that makes each body KAY_HEIGHT tall. */
+  scales: Record<KayBase, number>;
+  /** Animal heads, tails and Icy's skirt, in the pack's head- and hip-bone units. */
+  props: Map<string, THREE.Object3D>;
 }
 
 const BASE = `${import.meta.env.BASE_URL}assets/characters/`;
@@ -69,7 +112,40 @@ export async function loadCharacterAsset(): Promise<CharacterAsset> {
     skins[n] = t;
   });
   const box = new THREE.Box3().setFromObject(gltf.scene);
-  return { gltf, skins, scale: HEIGHT / (box.max.y - box.min.y) };
+  return { gltf, skins, scale: HEIGHT / (box.max.y - box.min.y), kaykit: null };
+}
+
+/**
+ * Loads the Chef Intern crew into `asset.kaykit`: the four KayKit bodies (CC0, trimmed in
+ * Chef Intern) and every animal head and tail. Icy's crown and skirt are Draco-compressed,
+ * so the decoder in public/draco comes along.
+ */
+export async function loadKayKit(asset: CharacterAsset): Promise<void> {
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader();
+  draco.setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
+  loader.setDRACOLoader(draco);
+  const kay = `${BASE}kaykit/`;
+  const propNames = [...new Set(characters.people.flatMap((p) => [(p as PersonData).head, (p as PersonData).hips]).filter((x): x is string => !!x))];
+  const [bases, props] = await Promise.all([
+    Promise.all(KAY_BASES.map((b) => loader.loadAsync(`${kay}chef_${b}.glb`))),
+    Promise.all(propNames.map((n) => loader.loadAsync(`${kay}props/${n}.glb`))),
+  ]);
+  draco.dispose();
+  const out: KayAsset = { bases: {} as Record<KayBase, GLTF>, scales: {} as Record<KayBase, number>, props: new Map() };
+  KAY_BASES.forEach((b, i) => {
+    out.bases[b] = bases[i];
+    const box = new THREE.Box3().setFromObject(bases[i].scene);
+    out.scales[b] = KAY_HEIGHT / (box.max.y - box.min.y);
+  });
+  propNames.forEach((n, i) => {
+    props[i].scene.traverse((o) => {
+      o.userData.shared = true; // geometry and materials belong to every copy
+      o.castShadow = true;
+    });
+    out.props.set(n, props[i].scene);
+  });
+  asset.kaykit = out;
 }
 
 export type V = [number, number, number];
@@ -104,8 +180,24 @@ export class Rig {
    * chibi legs are shorter than the model's own).
    */
   readonly groundDrop: number;
+  /** Canonical bone name -> this rig's own name (KayKit), or none (Kenney). */
+  private readonly alias: Record<string, string> | null;
 
-  constructor(asset: CharacterAsset, skin: SkinName, cap: string | null, chibi = false) {
+  constructor(asset: CharacterAsset, look: Look) {
+    if (look.model === 'kaykit') {
+      const k = this.buildKayKit(asset, look);
+      this.model = k.model;
+      this.mixer = k.mixer;
+      this.idle = k.idle;
+      this.run = k.run;
+      this.jump = k.jump;
+      this.alias = KAY_BONES;
+      this.proportions = null;
+      this.groundDrop = 0;
+      return;
+    }
+    this.alias = null;
+    const { skin, cap, chibi } = look;
     this.model = cloneSkinned(asset.gltf.scene);
     this.model.scale.setScalar(asset.scale);
     this.model.traverse((o) => {
@@ -170,16 +262,17 @@ export class Rig {
   dispose(): void {
     this.model.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (!m.isMesh) return;
+      if (!m.isMesh || m.userData.shared) return;
       if ((m as THREE.SkinnedMesh).isSkinnedMesh) (m as THREE.SkinnedMesh).skeleton.dispose();
-      else m.geometry.dispose();
+      else if (!m.userData.sharedGeometry) m.geometry.dispose();
       (m.material as THREE.Material).dispose();
     });
     this.mixer.stopAllAction();
   }
 
+  /** A bone by its canonical (Kenney) name. */
   bone(name: string): THREE.Bone {
-    const b = this.bones.get(name);
+    const b = this.bones.get(this.alias?.[name] ?? name);
     if (!b) throw new Error(`missing bone ${name}`);
     return b;
   }
@@ -236,6 +329,62 @@ export class Rig {
   /** Rotates a bone about an axis of the model frame, by an angle in radians. */
   turn(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
     if (angle) this.rotate(bone, _qa.setFromAxisAngle(axis, angle));
+  }
+
+  /**
+   * A KayKit body in badminton kit: the jersey on the body, shorts and socks on the legs,
+   * the arms as fur, gloves or the base's own, an animal head and tail or skirt where the
+   * character has them, and a headband. Clips: Idle and Running_A; the smash jump is the
+   * idle pose lifted by the player view (the pack has no jump).
+   */
+  private buildKayKit(asset: CharacterAsset, look: Extract<Look, { model: 'kaykit' }>) {
+    const kay = asset.kaykit!;
+    const src = kay.bases[look.base];
+    const model = cloneSkinned(src.scene);
+    model.scale.setScalar(kay.scales[look.base]);
+    const flat = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: 0.78 });
+    model.traverse((o) => {
+      if ((o as THREE.Bone).isBone) this.bones.set(o.name, o as THREE.Bone);
+      const mesh = o as THREE.SkinnedMesh;
+      if (!mesh.isSkinnedMesh) return;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      mesh.userData.sharedGeometry = true;
+      const own = (mesh.material as THREE.MeshStandardMaterial).clone();
+      if (mesh.name.endsWith('_Head')) {
+        mesh.material = own;
+        mesh.visible = !look.head; // an animal head replaces it
+      } else if (mesh.name.endsWith('_Body')) mesh.material = flat(look.jersey);
+      else if (mesh.name.includes('_Arm')) mesh.material = look.arms ? flat(look.arms) : own;
+      else if (mesh.name.includes('_Leg')) mesh.material = flat(look.legs);
+      else mesh.material = own;
+    });
+    const head = model.getObjectByName('head');
+    const hips = model.getObjectByName('hips');
+    const prop = (name: string | null) => (name ? (kay.props.get(name)?.clone() ?? null) : null);
+    const animal = prop(look.head);
+    if (animal) head?.add(animal);
+    const tail = prop(look.hips);
+    if (tail) hips?.add(tail);
+    if (look.band && head) head.add(headband(look.band));
+
+    const mixer = new THREE.AnimationMixer(model);
+    const find = (name: string) => {
+      const c = src.animations.find((a) => a.name === name);
+      if (!c) throw new Error(`missing clip ${name}`);
+      return c;
+    };
+    const idle = mixer.clipAction(find('Idle'));
+    const run = mixer.clipAction(find('Running_A'));
+    const jump = mixer.clipAction(find('Idle').clone(), undefined);
+    jump.setLoop(THREE.LoopOnce, 1);
+    jump.clampWhenFinished = true;
+    idle.play();
+    run.play();
+    run.setEffectiveWeight(0);
+    model.updateMatrixWorld(true);
+    return { model, mixer, idle, run, jump };
   }
 
   /**
@@ -350,4 +499,28 @@ function capFitFor(mesh: THREE.SkinnedMesh, head: THREE.Bone): CapFit {
 
 export function wrapAngle(a: number): number {
   return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+/**
+ * A terry headband for a KayKit head, in the head bone's units (the pack's): a flattened
+ * ring round the forehead, tilted a touch towards the back, with a darker stripe.
+ */
+function headband(color: string): THREE.Group {
+  const band = new THREE.Group();
+  const main = new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
+  const stripe = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.7), roughness: 0.9 });
+  // Hugging the forehead: just wider than the head there, a thin strip of cloth.
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.535, 0.045, 8, 48), main);
+  ring.rotation.x = Math.PI / 2;
+  ring.scale.set(1.02, 0.95, 1.5);
+  const line = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.012, 6, 48), stripe);
+  line.rotation.x = Math.PI / 2;
+  line.scale.set(1.02, 0.95, 1);
+  for (const m of [ring, line]) {
+    m.castShadow = true;
+    band.add(m);
+  }
+  band.position.set(0, 0.6, 0.02);
+  band.rotation.x = -0.14;
+  return band;
 }

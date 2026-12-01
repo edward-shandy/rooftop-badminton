@@ -65,9 +65,9 @@ const SEATS: Record<Format, SeatId[]> = {
 /** Who the computer seats are, when nobody has picked: first one still free. */
 const AI_PREFERENCE: Record<SeatId, string[]> = {
   near0: ['ace'],
-  near1: ['lena', 'max', 'sora'],
-  far0: ['mira', 'kofi', 'rafa'],
-  far1: ['theo', 'nia', 'ivy'],
+  near1: ['cat', 'lena', 'max'],
+  far0: ['knight', 'mira', 'kofi'],
+  far1: ['bear', 'theo', 'nia'],
 };
 
 /** The computer's name for a seat: its character's name. */

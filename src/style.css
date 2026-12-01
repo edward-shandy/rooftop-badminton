@@ -1792,6 +1792,13 @@ body.touch-ui .btn kbd {
   }
   .people {
     grid-template-columns: repeat(5, minmax(0, 1fr));
+    /* The whole crew scrolls in its own box, so the left column keeps its shape. */
+    max-height: calc(100dvh - 205px);
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  .room-card > * {
+    align-self: start;
   }
   .person img {
     width: 40px;

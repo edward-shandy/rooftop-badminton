@@ -65,7 +65,7 @@ class Spectator {
   private cheerPower = 0;
 
   constructor(asset: CharacterAsset, skin: SkinName, cap: string | null, seat: Seat, chibi: boolean) {
-    this.rig = new Rig(asset, skin, cap, chibi);
+    this.rig = new Rig(asset, { model: 'kenney', skin, cap, chibi });
     this.seat = seat;
     const b = (n: string) => this.rig.bone(n);
     this.bones = {

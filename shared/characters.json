@@ -1,5 +1,5 @@
 {
-  "$comment": "Outfits for the Kenney Protagonists model. blender/build_skins.py writes one texture per entry in `skins` (painted from the base skin, or copied as is with `copy`). `styles` are the character looks the menu offers for A/B testing: who wears what, whether caps are worn, and whether the rig is given chibi proportions. Colours are sRGB hex; a null skin or hair keeps the base colour. `people` is everyone a player can pick, one flat list shown on one page: Kenney players (`model: kenney`, a `skin` from `skins`, an optional cap colour, and whether the rig gets chibi proportions).",
+  "$comment": "Outfits for the Kenney Protagonists model. blender/build_skins.py writes one texture per entry in `skins` (painted from the base skin, or copied as is with `copy`). `styles` are the character looks the menu offers for A/B testing: who wears what, whether caps are worn, and whether the rig is given chibi proportions. Colours are sRGB hex; a null skin or hair keeps the base colour. `people` is everyone a player can pick, one flat list shown on one page: Kenney players (`model: kenney`, a `skin` from `skins`, an optional cap colour, and whether the rig gets chibi proportions). Chef Intern players (`model: kaykit`): a KayKit Adventurers body (`base`), an optional animal `head` and `hips` prop (tail or skirt), and badminton kit colours: `jersey`, `arms` (fur, gloves or skin; null keeps the base's own arms), `legs` (shorts and socks) and a `band` (headband; null for none).",
   "skins": {
     "skaterMaleA": {
       "base": "skaterMaleA",
@@ -191,6 +191,162 @@
     }
   },
   "people": [
+    {
+      "id": "icy",
+      "name": "Icy",
+      "model": "kaykit",
+      "base": "rogue",
+      "head": "head_icy",
+      "hips": "skirt_icy",
+      "jersey": "#f7a8c8",
+      "arms": "#fff4fa",
+      "legs": "#f7a8c8",
+      "band": null
+    },
+    {
+      "id": "knight",
+      "name": "Knight",
+      "model": "kaykit",
+      "base": "knight",
+      "head": null,
+      "hips": null,
+      "jersey": "#3f6fb5",
+      "arms": null,
+      "legs": "#2a3550",
+      "band": "#e5835b"
+    },
+    {
+      "id": "barbarian",
+      "name": "Barbarian",
+      "model": "kaykit",
+      "base": "barbarian",
+      "head": null,
+      "hips": null,
+      "jersey": "#c0473a",
+      "arms": null,
+      "legs": "#3a2e2a",
+      "band": "#f1e6d2"
+    },
+    {
+      "id": "mage",
+      "name": "Mage",
+      "model": "kaykit",
+      "base": "mage",
+      "head": null,
+      "hips": null,
+      "jersey": "#7b5aa6",
+      "arms": null,
+      "legs": "#2f2a45",
+      "band": "#ffd45a"
+    },
+    {
+      "id": "rogue",
+      "name": "Rogue",
+      "model": "kaykit",
+      "base": "rogue",
+      "head": null,
+      "hips": null,
+      "jersey": "#3f8f5a",
+      "arms": null,
+      "legs": "#2c3a2f",
+      "band": "#e0b04a"
+    },
+    {
+      "id": "mouse",
+      "name": "Pip",
+      "model": "kaykit",
+      "base": "rogue",
+      "head": "head_mouse",
+      "hips": "tail_mouse",
+      "jersey": "#e0b04a",
+      "arms": "#a7abb8",
+      "legs": "#3a3540",
+      "band": null
+    },
+    {
+      "id": "cat",
+      "name": "Ginger",
+      "model": "kaykit",
+      "base": "rogue",
+      "head": "head_cat",
+      "hips": "tail_cat",
+      "jersey": "#3f8f86",
+      "arms": "#f0953a",
+      "legs": "#2f3e5a",
+      "band": null
+    },
+    {
+      "id": "bear",
+      "name": "Bruno",
+      "model": "kaykit",
+      "base": "barbarian",
+      "head": "head_bear",
+      "hips": "tail_bear",
+      "jersey": "#e5835b",
+      "arms": "#8a5a3c",
+      "legs": "#3a3540",
+      "band": null
+    },
+    {
+      "id": "frog",
+      "name": "Hopper",
+      "model": "kaykit",
+      "base": "mage",
+      "head": "head_frog",
+      "hips": null,
+      "jersey": "#f1e6d2",
+      "arms": "#6cc04a",
+      "legs": "#2f6d3a",
+      "band": null
+    },
+    {
+      "id": "penguin",
+      "name": "Waddles",
+      "model": "kaykit",
+      "base": "knight",
+      "head": "head_penguin",
+      "hips": "tail_penguin",
+      "jersey": "#8fb7cf",
+      "arms": "#2a2d38",
+      "legs": "#2a2d38",
+      "band": null
+    },
+    {
+      "id": "fox",
+      "name": "Rusty",
+      "model": "kaykit",
+      "base": "rogue",
+      "head": "head_fox",
+      "hips": "tail_fox",
+      "jersey": "#2f3e5a",
+      "arms": "#e8692a",
+      "legs": "#3a3540",
+      "band": null
+    },
+    {
+      "id": "pig",
+      "name": "Truffle",
+      "model": "kaykit",
+      "base": "barbarian",
+      "head": "head_pig",
+      "hips": "tail_pig",
+      "jersey": "#6f8f4a",
+      "arms": "#f4a7b5",
+      "legs": "#3a3540",
+      "band": null
+    },
+    {
+      "id": "elephant",
+      "name": "Peanut",
+      "model": "kaykit",
+      "base": "barbarian",
+      "head": "head_elephant",
+      "hips": "tail_elephant",
+      "jersey": "#e6a0a8",
+      "arms": "#9aa7c4",
+      "legs": "#4a4f63",
+      "band": null
+    },
     {
       "id": "ace",
       "name": "Ace",

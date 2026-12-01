@@ -3,7 +3,7 @@ import data from '../../shared/court.json';
 import type { Side } from '../game/court';
 import type { Swing } from '../game/rally';
 import { CONTACT_DELAY, SWING_TIME } from '../game/shots';
-import { Rig, wrapAngle, type CharacterAsset, type SkinName, type V } from './character';
+import { Rig, wrapAngle, type CharacterAsset, type Look, type V } from './character';
 
 const PAL = data.palette;
 
@@ -94,8 +94,8 @@ export class PlayerView {
   private celebration: Celebration | null = null;
   private celebrationT = 0;
 
-  constructor(side: Side, asset: CharacterAsset, skin: SkinName, cap: string | null, chibi = false) {
-    this.rig = new Rig(asset, skin, cap, chibi);
+  constructor(side: Side, asset: CharacterAsset, look: Look) {
+    this.rig = new Rig(asset, look);
     this.root.add(this.rig.model);
     this.arm = this.rig.bone('RightArm');
     this.foreArm = this.rig.bone('RightForeArm');
