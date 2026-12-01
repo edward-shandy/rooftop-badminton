@@ -6,9 +6,10 @@ import { audio } from './audio/audio';
 import { Music } from './audio/music';
 import { isIn, type Side } from './game/court';
 import { Ai } from './game/ai';
-import { Game, type GameConfig } from './game/game';
+import { Game, type GameConfig, type GameEvent } from './game/game';
 import type { PlayerInput } from './game/rally';
 import { SIM_DT } from './game/shuttle';
+import { Tutorial } from './game/tutorial';
 import { racketColumn } from './game/shots';
 import { buzzHit } from './input/haptics';
 import { Keyboard } from './input/keyboard';
@@ -25,6 +26,7 @@ import { createPost } from './render/post';
 import { createSky } from './render/sky';
 import { createStage, loadRooftop, SUN_DIRECTION } from './render/stage';
 import { Hud } from './ui/hud';
+import { Coach } from './ui/coach';
 import { Menu } from './ui/menu';
 import { PerfMeter } from './ui/perfMeter';
 import { QuickMenu } from './ui/quickMenu';
@@ -104,7 +106,10 @@ applyGraphics(params.has('low') ? 'low' : quick.settings.graphics);
 quick.onGraphics = applyGraphics;
 
 const touch = new TouchControls(document.body);
-touch.onShow = () => hud.setTouch();
+touch.onShow = () => {
+  hud.setTouch();
+  showCoach(); // swap key names for button names on the tutorial card
+};
 // On a touch screen the controls show up while being built, before onShow is set.
 if (touch.active) hud.setTouch();
 if (!debug) zoom.wire(canvas);
@@ -140,7 +145,67 @@ let farView!: PlayerView;
 /** This match's numbers for the result screen. */
 const stats = { longest: 0, perfect: 0, smashes: 0, winners: 0 };
 
+/**
+ * The first-rally tutorial (src/game/tutorial.ts): practice rallies with a card saying what
+ * to try and a timing ring. It runs the first time Play or Practice is pressed, then goes
+ * on to what was picked; "How to play" in the hamburger menu runs it again.
+ */
+const coach = new Coach(hudRoot);
+const TUTORIAL_KEY = 'rooftop-badminton:tutorial-done';
+let tutorial: Tutorial | null = null;
+/** The game to start when the tutorial ends or is skipped. */
+let afterTutorial: GameConfig | null = null;
+/** The latest movement input, for the tutorial's move step. */
+let lastMove = { x: 0, forward: 0, run: false };
+const tutorialDone = () => {
+  try {
+    return localStorage.getItem(TUTORIAL_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+function markTutorialDone(): void {
+  try {
+    localStorage.setItem(TUTORIAL_KEY, '1');
+  } catch {
+    // not fatal: it will just show again next time
+  }
+}
+const showCoach = () => {
+  if (tutorial) coach.show(tutorial, touch.active, afterTutorial?.mode === 'practice');
+};
+
+function startTutorial(next: GameConfig): void {
+  startGame({ mode: 'practice', level: next.level, match: next.match });
+  tutorial = new Tutorial();
+  afterTutorial = next;
+  showCoach();
+}
+
+/** Leaves the tutorial for the game that was picked (practice simply carries on). */
+function endTutorial(): void {
+  markTutorialDone();
+  const next = afterTutorial;
+  if (next && next.mode !== 'practice') startGame(next);
+  else {
+    tutorial = null;
+    afterTutorial = null;
+    coach.hide();
+    if (next) lastConfig = next;
+  }
+}
+coach.onSkip = endTutorial;
+coach.onPlay = endTutorial;
+coach.onKeepPractising = () => {
+  markTutorialDone();
+  tutorial = null;
+  coach.hide();
+};
+
 function startGame(config: GameConfig): void {
+  tutorial = null;
+  afterTutorial = null;
+  coach.hide();
   lastConfig = config;
   Object.assign(stats, { longest: 0, perfect: 0, smashes: 0, winners: 0 });
   game = new Game(config, (Date.now() & 0xffff) + 1);
@@ -171,7 +236,12 @@ Object.assign(window, {
   },
 });
 
-menu.onStart = startGame;
+menu.onStart = (config) => (tutorialDone() || demo ? startGame(config) : startTutorial(config));
+quick.onHowTo = () => {
+  const next = afterTutorial ?? (game && lastConfig ? lastConfig : menu.config('match'));
+  menu.hide();
+  startTutorial(next);
+};
 menu.onResume = () => {
   paused = false;
   menu.hide();
@@ -181,10 +251,13 @@ quick.onToggle = (open) => {
   if (game && game.state !== 'over') paused = open;
 };
 quick.onRestart = () => {
-  if (lastConfig) startGame(lastConfig);
+  if (tutorial && afterTutorial) startTutorial(afterTutorial);
+  else if (lastConfig) startGame(lastConfig);
 };
 quick.onQuit = () => {
   game = null;
+  tutorial = null;
+  coach.hide();
   paused = false;
   menu.show(false);
 };
@@ -194,6 +267,8 @@ hud.onAgain = () => {
 };
 hud.onMenu = () => {
   game = null;
+  tutorial = null;
+  coach.hide();
   menu.show(false);
 };
 
@@ -204,7 +279,8 @@ addEventListener('keydown', (e) => {
     if (quick.open) quick.setOpen(false);
     else if (game && game.state !== 'over' && !menu.visible) quick.setOpen(true);
   } else if (e.code === 'Enter') {
-    if (hud.resultVisible) hud.onAgain();
+    if (coach.finished && !quick.open) coach.onPlay();
+    else if (hud.resultVisible) hud.onAgain();
     else if (menu.visible) menu.start('match');
   }
 });
@@ -270,6 +346,7 @@ function nearInput(g: Game, dt: number): PlayerInput {
   // The joystick wins while it is held; otherwise the keys.
   const stick = touch.move();
   const move = stick.x !== 0 || stick.forward !== 0 ? stick : keyboard.move();
+  lastMove = move;
   return { move, presses };
 }
 
@@ -279,8 +356,9 @@ const panOf = (x: number) => Math.max(-0.8, Math.min(0.8, x / 5));
 /** Seconds the simulation stays frozen for a hit-stop. */
 let freeze = 0;
 
-function handleEvents(g: Game): void {
-  for (const e of g.drain()) {
+function handleEvents(g: Game): GameEvent[] {
+  const events = g.drain();
+  for (const e of events) {
     if (e.type === 'hit') {
       if (e.side === 'near' && !e.shot.startsWith('serve')) {
         if (e.quality === 'perfect') stats.perfect++;
@@ -336,6 +414,28 @@ function handleEvents(g: Game): void {
       else hud.showResult(g.match!, stats);
     }
   }
+  return events;
+}
+
+const _ring = new THREE.Vector3();
+/** The tutorial card and the timing ring, every frame. */
+function updateTutorial(g: Game, events: GameEvent[], dt: number): void {
+  const t = tutorial;
+  if (!t) return;
+  if (t.update(dt, lastMove, events)) {
+    if (t.step === 'done') markTutorialDone();
+    showCoach();
+  } else if (t.step === 'return') coach.setProgress(t);
+  coach.tip(t.tip);
+  coach.update(dt);
+  const teachesTiming = t.step === 'return' || t.step === 'perfect' || t.step === 'shots' || t.step === 'done';
+  const guide = teachesTiming && !paused && !g.rally.swings.near ? g.rally.timingGuide('near') : null;
+  if (!guide) {
+    coach.ring(null);
+    return;
+  }
+  _ring.set(guide.at.x, guide.at.y, guide.at.z).project(view.camera);
+  coach.ring({ x: ((_ring.x + 1) / 2) * innerWidth, y: ((1 - _ring.y) / 2) * innerHeight }, guide.in, guide.quality, guide.button);
 }
 
 /**
@@ -410,7 +510,7 @@ renderer.setAnimationLoop(() => {
         flightClock = 0;
       } else flightClock += SIM_DT;
     }
-    handleEvents(g);
+    updateTutorial(g, handleEvents(g), dt);
   } else {
     acc = 0;
     keyboard.takePresses();
@@ -432,7 +532,7 @@ renderer.setAnimationLoop(() => {
     lastBoard = boardKey;
     if (g.match) hud.setScore(g.match, r.phase === 'serve');
     else hud.setRally(r.hits, r.best);
-    hud.showServeHint(!paused && !demo && r.phase === 'serve' && r.server === 'near' && g.state === 'playing');
+    hud.showServeHint(!paused && !demo && r.phase === 'serve' && r.server === 'near' && g.state === 'playing' && tutorial?.step !== 'serve' && tutorial?.step !== 'move');
     if (orbit) orbit.update();
     else view.update(near.x, near.z, dt);
   } else {

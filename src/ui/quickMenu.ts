@@ -55,6 +55,7 @@ const ICON = {
   vibration: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 8v8M20 8v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   fps: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="m12 18 4-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   fullscreen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  howto: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17" r="1.3" fill="currentColor"/></svg>',
   install: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   quit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
@@ -79,6 +80,7 @@ export class QuickMenu {
   onToggle: (open: boolean) => void = () => {};
   onRestart: () => void = () => {};
   onQuit: () => void = () => {};
+  onHowTo: () => void = () => {};
 
   constructor(root: HTMLElement) {
     const row = (key: string, icon: string, label: string) =>
@@ -104,6 +106,7 @@ export class QuickMenu {
              <p class="qm-hint">${T.zoomHint}</p>
            </div>
            <div class="qm-actions">
+             <button type="button" class="qm-item" data-act="howto">${ICON.howto}<span>${T.howToPlay}</span></button>
              <button type="button" class="qm-item" data-act="fullscreen" hidden>${ICON.fullscreen}<span>${T.fullscreen}</span></button>
              <button type="button" class="qm-item" data-act="install" hidden>${ICON.install}<span>${T.install}</span></button>
              <p class="qm-hint qm-ios" hidden>${T.iosInstall}</p>
@@ -161,6 +164,7 @@ export class QuickMenu {
         this.setOpen(false);
         if (act === 'restart') this.onRestart();
         if (act === 'quit') this.onQuit();
+        if (act === 'howto') this.onHowTo();
       }
       (el.closest('button') as HTMLButtonElement | null)?.blur(); // keep Space a shot key
     });

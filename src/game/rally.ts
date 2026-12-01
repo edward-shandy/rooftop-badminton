@@ -26,6 +26,7 @@ import {
   copy3,
   NET_HALF_WIDTH,
   netCrossing,
+  SIM_DT,
   positionAfter,
   simulateFlight,
   stepFlight,
@@ -45,6 +46,17 @@ export type RallyEvent =
   | { type: 'net'; at: Vec3 }
   | { type: 'land'; at: { x: number; z: number }; reason: EndReason; side: Side; winner: Side }
   | { type: 'serveReady'; server: Side };
+
+/** See `Rally.timingGuide`. */
+export interface TimingGuide {
+  /** Seconds until the best moment to press. */
+  in: number;
+  /** Where the racket would meet the shuttle. */
+  at: Vec3;
+  quality: Quality;
+  /** The button that meets it best there. */
+  button: Button;
+}
 
 export interface Swing {
   button: Button;
@@ -168,6 +180,36 @@ export class Rally {
         this.events.push({ type: 'swing', side, button, jump });
       }
     }
+  }
+
+  /**
+   * For the timing guide: how many seconds from now a key press would meet the incoming
+   * shuttle best, for a player who stays where they are, where that contact would be, and
+   * how good it would be. Null when nothing is coming this side's way or it is out of reach.
+   */
+  timingGuide(side: Side, horizon = 1): TimingGuide | null {
+    if (this.phase !== 'play' || this.lastHitter === side) return null;
+    const col = this.column(side);
+    const pos = copy3(this.pos);
+    const vel = copy3(this.vel);
+    let best: TimingGuide | null = null;
+    let bestDist = Infinity;
+    const steps = Math.round((horizon + CONTACT_DELAY) / SIM_DT);
+    for (let i = 1; i <= steps && pos.y > 0; i++) {
+      stepFlight(pos, vel);
+      const t = i * SIM_DT - CONTACT_DELAY;
+      if (t < 0 || sideOf(pos.z) !== side) continue;
+      // The better of the two buttons at this height (a high shuttle invites a jump smash).
+      const jump = pos.y >= SMASH_MIN_HEIGHT + 0.15;
+      const power = contactDistance(pos, col, jump, idealHeight('power', jump, pos.z));
+      const soft = contactDistance(pos, col, false, idealHeight('soft', false, pos.z));
+      const d = Math.min(power, soft);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { in: t, at: copy3(pos), quality: gradeContact(d) ?? 'weak', button: power <= soft ? 'power' : 'soft' };
+      }
+    }
+    return best && gradeContact(bestDist) ? best : null;
   }
 
   /** Where the shuttle will be when a swing started now makes contact. */

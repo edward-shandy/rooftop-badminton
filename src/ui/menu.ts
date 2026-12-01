@@ -100,8 +100,6 @@ export class Menu {
     return this.choices.style;
   }
 
-
-
   get visible(): boolean {
     return !this.el.hidden;
   }
@@ -116,12 +114,17 @@ export class Menu {
     this.el.hidden = true;
   }
 
-  start(mode: Mode): void {
+  /** The game the menu's current choices describe. */
+  config(mode: Mode): GameConfig {
     const c = this.choices;
+    return { mode, level: c.level, match: { pointsToWin: c.points, bestOf: c.bestOf } };
+  }
+
+  start(mode: Mode): void {
     this.hide();
     // Drop focus from the clicked button so Space (a shot key) cannot press it again.
     (document.activeElement as HTMLElement | null)?.blur();
-    this.onStart({ mode, level: c.level, match: { pointsToWin: c.points, bestOf: c.bestOf } });
+    this.onStart(this.config(mode));
   }
 
   private sync(): void {

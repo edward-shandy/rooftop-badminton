@@ -95,4 +95,48 @@ export const T = {
   stats: (s: { longest: number; perfect: number; smashes: number; winners: number }) =>
     `Longest rally <b>${s.longest}</b> · Perfect hits <b>${s.perfect}</b> · Smashes <b>${s.smashes}</b> · Winners <b>${s.winners}</b>`,
   menu: 'Menu',
+
+  // Tutorial (first rally). `touch` picks button names over keys.
+  howToPlay: 'How to play',
+  skip: 'Skip',
+  keepPractising: 'Keep practising',
+  tutorial: {
+    move: {
+      title: 'Move',
+      text: (touch: boolean) =>
+        touch ? 'Drag the joystick to move. Push it all the way to run.' : `Move with ${kbd(KEYS.move)} or the arrow keys. Hold ${kbd(KEYS.run)} to run.`,
+    },
+    serve: {
+      title: 'Serve',
+      text: (touch: boolean) =>
+        touch ? `Tap ${kbd('SMASH')} for a high, deep serve or ${kbd('DROP')} for a short one.` : `${kbd(KEYS.smash)} serves high and deep, ${kbd(KEYS.drop)} serves short.`,
+    },
+    return: {
+      title: 'Hit it back',
+      text: (touch: boolean) =>
+        `Get to the shuttle, then press ${touch ? `${kbd('SMASH')} or ${kbd('DROP')}` : `${kbd(KEYS.smash)} or ${kbd(KEYS.drop)}`} as the ring closes in: a beat before it reaches you.`,
+      progress: (n: number, of: number) => `Returns ${n}/${of}`,
+    },
+    perfect: {
+      title: 'Go for PERFECT',
+      text: () => 'Stand where the ring turns green, then press the key it shows right as it closes. PERFECT shots fly faster and truer.',
+    },
+    shots: {
+      title: 'Smash and drop',
+      text: (touch: boolean) =>
+        touch
+          ? `${kbd('SMASH')} on a high shuttle jumps into a smash. ${kbd('DROP')} plays it soft, or tight over the net up close. Steer left or right while hitting to aim.`
+          : `${kbd(KEYS.smash)} on a high shuttle jumps into a smash. ${kbd(KEYS.drop)} plays it soft, or tight over the net up close. Hold left or right while hitting to aim.`,
+    },
+    done: {
+      title: "You're ready!",
+      text: () => 'That is all there is to it. Take on the computer, or keep rallying here.',
+    },
+    tips: {
+      whiff: 'Missed it. Press as the ring closes, not when the shuttle arrives.',
+      lost: 'It got past you. Head for the marker on the floor, where it will land.',
+      nice: 'Nice one!',
+    },
+    play: (practice: boolean) => (practice ? 'Start practice' : 'Play the match'),
+  },
 };

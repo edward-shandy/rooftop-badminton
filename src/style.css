@@ -917,6 +917,200 @@ body.touch-ui .btn kbd {
   color: #ff9a85;
 }
 
+/* --- Tutorial card and timing ring ------------------------------------------------- */
+
+.coach {
+  position: absolute;
+  top: calc(max(14px, env(safe-area-inset-top)) + 74px);
+  left: 50%;
+  z-index: 4;
+  width: min(440px, calc(100vw - 28px));
+  transform: translateX(-50%);
+  padding: 10px 14px 12px;
+  border-radius: 18px;
+  background: var(--cream);
+  border: 3px solid var(--brown);
+  box-shadow: 0 4px 0 var(--brown);
+  pointer-events: none;
+}
+
+.coach[hidden],
+.coach [hidden],
+.timing-ring[hidden] {
+  display: none;
+}
+
+.coach.enter {
+  animation: coach-in 0.28s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+@keyframes coach-in {
+  from {
+    transform: translateX(-50%) translateY(-8px) scale(0.92);
+    opacity: 0;
+  }
+}
+
+.coach-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.coach-step {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #2f7d74;
+  color: var(--cream);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.coach-title {
+  flex: 1;
+  font-size: 18px;
+}
+
+.coach-skip,
+.coach-done button {
+  pointer-events: auto;
+}
+
+.coach-skip {
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: rgba(110, 63, 38, 0.12);
+  font: 700 13px 'Fredoka', system-ui, sans-serif;
+  color: var(--brown);
+  cursor: pointer;
+}
+
+.coach-text {
+  margin: 6px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.coach-text kbd {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--terracotta);
+  color: var(--cream);
+}
+
+.coach-progress {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #2f7d74;
+}
+
+.coach-tip {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #b5432b;
+}
+
+.coach-tip.nice {
+  color: #2f7d74;
+}
+
+.coach.done .coach-title {
+  text-align: center;
+  font-size: 22px;
+}
+
+.coach.done .coach-text {
+  text-align: center;
+}
+
+.coach-done {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* The ring sits at the contact spot; the outer circle shrinks onto the inner one. */
+.timing-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  --ring: #ffd45a;
+}
+
+.timing-ring.perfect {
+  --ring: #7fe08f;
+}
+
+.timing-ring.weak {
+  --ring: #ff9a5c;
+}
+
+.timing-ring i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.timing-ring .target {
+  border: 3px solid rgba(255, 250, 240, 0.9);
+  box-shadow: 0 0 0 2px rgba(58, 33, 20, 0.35);
+}
+
+.timing-ring .closing {
+  border: 4px solid var(--ring);
+  box-shadow: 0 0 10px var(--ring);
+}
+
+.timing-ring .key {
+  position: absolute;
+  left: 0;
+  top: 34px;
+  transform: translateX(-50%);
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--brown);
+  color: var(--cream);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.timing-ring.now .target {
+  background: color-mix(in srgb, var(--ring) 55%, transparent);
+  border-color: var(--ring);
+}
+
+.timing-ring.now .key {
+  background: var(--ring);
+  color: var(--brown);
+}
+
+/* Narrow screens: the FPS read-out sits under the score pill, so the card goes lower. */
+@media (max-width: 520px) {
+  .coach {
+    top: calc(max(12px, env(safe-area-inset-top)) + 146px);
+  }
+  .coach-text {
+    font-size: 14px;
+  }
+}
+
 /* --- Landscape phones and other short screens --------------------------------------- */
 
 @media (max-height: 500px) {
@@ -964,6 +1158,18 @@ body.touch-ui .btn kbd {
   }
   .perf {
     top: calc(max(8px, env(safe-area-inset-top)) + 46px);
+  }
+  .coach {
+    top: calc(max(8px, env(safe-area-inset-top)) + 62px);
+    width: min(400px, calc(100vw - 380px));
+    min-width: 280px;
+    padding: 7px 12px 9px;
+  }
+  .coach-text {
+    font-size: 13px;
+  }
+  .coach-title {
+    font-size: 16px;
   }
   /* Settings left, actions right, so the whole card fits a short screen. */
   .qm.has-actions .qm-card {
