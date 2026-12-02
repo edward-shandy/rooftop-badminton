@@ -285,7 +285,7 @@ function beginGame(g: Game, config: GameConfig): void {
   demoAi = demo ? new Ai('near', 'hard', 3, 0, -HUMAN_BIAS) : null;
   paused = false;
   hud.setMode(config.mode, config.level);
-  hud.setRivals(rivalNames());
+  showTeams();
   quick.setRestartable(!net);
   shuttleView.resetTrail();
   keyboard.takePresses();
@@ -483,6 +483,25 @@ function rivalNames(): string | null {
   return them.map((s) => s.name || T.namePlaceholder).join(' & ');
 }
 
+/** The scoreboard's faces: your team's portraits on the left, the other team's on the right. */
+function showTeams(): void {
+  const g = game;
+  if (!g) return;
+  const cast = castOf();
+  const pics = portraits(characters, [...new Set(g.seats.map((seat) => cast[seat]))]);
+  const face = (seat: SeatId) => {
+    const s = room?.seats.find((x) => x.id === seat);
+    const fallback = seat === mySeat ? prefs.name || T.you : (PEOPLE.find((p) => p.id === cast[seat])?.name ?? T.cpu);
+    return { name: (s && (s.name || (s.human ? T.namePlaceholder : ''))) || fallback, picture: pics[cast[seat]], you: seat === mySeat };
+  };
+  const team = (side: Side) =>
+    g.seats
+      .filter((seat) => sideOfSeat(seat) === side)
+      .map(face)
+      .sort((a, b) => Number(b.you) - Number(a.you));
+  hud.setTeams({ near: team(mySide()), far: team(other(mySide())) }, rivalNames() !== null);
+}
+
 function showRoom(): void {
   menu.hide();
   setSeat(online.active && online.you ? online.you : 'near0');
@@ -536,7 +555,7 @@ online.onRoom = (r, you) => {
   // The server has no match running (it restarted, or the match was ended while we were
   // away): an online match still on screen is over, back to the room.
   if (net && !r.playing && game && game.state !== 'over' && !hud.resultVisible) leaveGame();
-  else if (net) hud.setRivals(rivalNames());
+  else if (net) showTeams();
   ensureCast();
 };
 online.onStatus = (status) => {

@@ -9,6 +9,13 @@ import { T } from './strings';
  * The HTML layer over the game: the score (match) or rally counter (practice), hit
  * call-outs, the point result, the serve hint and the end-of-match card.
  */
+/** One player on the scoreboard. */
+export interface TeamFace {
+  name: string;
+  picture: string | undefined;
+  you: boolean;
+}
+
 export class Hud {
   private readonly rallyPill: HTMLElement;
   private readonly rally: HTMLElement;
@@ -17,6 +24,7 @@ export class Hud {
   private readonly pts: Record<Side, HTMLElement>;
   private readonly games: Record<Side, HTMLElement>;
   private readonly cpuLevel: HTMLElement;
+  private readonly faces: Record<Side, HTMLElement>;
   private readonly tag: HTMLElement;
   private readonly pop: HTMLElement;
   private readonly banner: HTMLElement;
@@ -36,9 +44,9 @@ export class Hud {
       'beforeend',
       `<div class="rally-pill" hidden><span class="label">${T.rally}</span><b class="count">0</b><span class="best">${T.best(0)}</span></div>
        <div class="score-pill" hidden>
-         <div class="who near"><span class="avatar">${T.you}</span><span class="games"></span></div>
+         <div class="who near"><span class="faces"></span><span class="games"></span></div>
          <b class="pts near">0</b><b class="pts far">0</b>
-         <div class="who far"><span class="games"></span><span class="avatar cpu"><span class="them">${T.cpu}</span><small></small></span></div>
+         <div class="who far"><span class="games"></span><span class="faces"></span><small class="cpu-level"></small></div>
        </div>
        <div class="score-tag" hidden></div>
        <div class="pop" hidden></div>
@@ -61,7 +69,8 @@ export class Hud {
     this.scorePill = q('.score-pill');
     this.pts = { near: q('.pts.near'), far: q('.pts.far') };
     this.games = { near: q('.who.near .games'), far: q('.who.far .games') };
-    this.cpuLevel = q('.avatar.cpu small');
+    this.cpuLevel = q('.score-pill .cpu-level');
+    this.faces = { near: q('.who.near .faces'), far: q('.who.far .faces') };
     this.tag = q('.score-tag');
     this.pop = q('.pop');
     this.banner = q('.banner');
@@ -83,16 +92,27 @@ export class Hud {
   }
 
   /**
-   * Who the other team is: the computer (at `level`), or people online, named on the
-   * scoreboard by `names` and called 'Rivals' in the call-outs.
+   * Who plays on each side of the scoreboard, as character portraits (two overlapping in
+   * doubles; yours ringed). `rivalsArePeople` (online) calls the other side 'Rivals'
+   * instead of 'CPU' in the call-outs and hides the computer's level.
    */
-  setRivals(names: string | null): void {
-    this.them = names ? T.rivalsWord : T.cpu;
-    // The badge is small: 'Rivals' against people (their names in the tooltip), like 'You'.
-    const badge = this.scorePill.querySelector<HTMLElement>('.them')!;
-    badge.textContent = names ? T.rivalsWord : T.cpu;
-    badge.title = names ?? '';
-    this.cpuLevel.style.display = names === null ? '' : 'none';
+  setTeams(teams: Record<Side, TeamFace[]>, rivalsArePeople: boolean): void {
+    this.them = rivalsArePeople ? T.rivalsWord : T.cpu;
+    this.cpuLevel.hidden = rivalsArePeople;
+    for (const side of ['near', 'far'] as const) {
+      const el = this.faces[side];
+      const key = JSON.stringify(teams[side].map((f) => [f.name, f.you, f.picture?.length]));
+      if (el.dataset.key === key) continue;
+      el.dataset.key = key;
+      el.classList.toggle('pair', teams[side].length > 1);
+      el.innerHTML = teams[side]
+        .map(
+          (f) =>
+            `<span class="face${f.you ? ' you' : ''}" title="${escapeHtml(f.name)}">${f.picture ? `<img alt="" src="${f.picture}" />` : `<b>${escapeHtml(f.name.slice(0, 1).toUpperCase())}</b>`}</span>`,
+        )
+        .join('');
+      el.setAttribute('aria-label', teams[side].map((f) => f.name).join(' & '));
+    }
   }
 
   /** Switches between the practice and match layouts. */
@@ -226,4 +246,8 @@ function bump(el: HTMLElement): void {
   el.classList.remove('bump');
   void el.offsetWidth; // restart the animation
   el.classList.add('bump');
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

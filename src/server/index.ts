@@ -338,6 +338,9 @@ export default {
     const { pathname } = new URL(request.url);
     const code = pathname.startsWith('/ws/') ? pathname.slice(4).toUpperCase() : '';
     if (!isRoomCode(code)) return new Response('Not found', { status: 404 });
+    // Only the game's sockets go on to the room. A plain visit to the address gets a plain
+    // answer here (the edge turned the room's 426 into an error page).
+    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('This address is for the game’s room connection.', { status: 400 });
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
   },
 } satisfies ExportedHandler<Env>;

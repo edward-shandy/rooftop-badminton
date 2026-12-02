@@ -331,6 +331,60 @@ Main sendirian tetap **tanpa lag**: kalau hanya ada satu manusia di room, match 
 - Seberapa agresif AI partner (sering mengambil kok di tengah, atau lebih banyak memberi ke kamu)?
 - Perlu chat cepat/emote di room? (Voice chat seperti Chef Intern bisa menyusul.)
 
+## 11d. Fase 3 – Cup / turnamen (rencana, menunggu persetujuan)
+
+Permintaan user (2026-12-02): sistem **Cup** yang bisa dimainkan **melawan AI** maupun **online**, dengan bagan **standar internasional**.
+
+### Format bagan (mengikuti BWF)
+- **Sistem gugur (knockout)** seperti turnamen BWF World Tour: 8 peserta (QF → SF → Final) atau 16 peserta (R16 → QF → SF → Final). Kalah sekali langsung keluar.
+- **Unggulan (seeding) dengan aturan penempatan BWF:**
+  - Unggulan 1 di paling atas bagan, unggulan 2 di paling bawah.
+  - Unggulan 3–4 diundi ke dua perempat sisanya.
+  - Di bagan 16, unggulan 5–8 diundi ke perdelapan yang belum berisi unggulan.
+  - Peserta lain diundi acak ke slot sisanya.
+  - Jadi unggulan 1 dan 2 baru bisa bertemu di final.
+- **Bye:** kalau peserta kurang dari ukuran bagan (misalnya 6 orang di bagan 8), slot kosong jadi bye. Bye diberikan ke unggulan teratas dulu, sesuai aturan BWF.
+- **Unggulan ditentukan dari level:** AI Hard > Normal > Easy. Pemain manusia bisa memilih "jadi unggulan" atau ikut diundi.
+- **Skor:** default best of 3 game × 21 poin, seperti BWF. Bisa disingkat (1 game × 11) untuk cup cepat.
+- **Opsi kedua (bisa menyusul):** fase grup lalu gugur, seperti BWF World Tour Finals: 2 grup × 4 orang round-robin, juara dan runner-up grup lolos ke semifinal.
+
+### Alur pemain
+1. Home → **Cup**: pilih Singles/Doubles, ukuran bagan (8/16), panjang match, level lawan (campuran atau semua Hard), dan karakter.
+2. **Halaman bagan:**
+   - Laptop: pohon bagan penuh dengan potret, nama, unggulan, dan skor.
+   - HP: satu babak per layar, digeser ke samping.
+   - Match berikutnya disorot, lalu tekan Play.
+3. **Match di cup** memakai match biasa. Papan skor menampilkan babak ("Quarter-final").
+4. **Sesudah tiap match:** match AI vs AI lain di babak itu diselesaikan, lalu bagan beranimasi mengisi pemenang.
+5. **Hasil akhir:**
+   - Juara: trofi, confetti, dan selebrasi di lapangan.
+   - Gugur: pilih "Lihat sampai selesai" (sisa bagan disimulasikan, juara diumumkan) atau keluar.
+6. **Progres cup offline disimpan di browser**, jadi bisa dilanjutkan nanti.
+
+### Cup melawan AI (offline)
+- Kamu satu peserta; sisanya karakter AI dengan level berbeda.
+- Match AI vs AI tidak dimainkan secara visual. Hasilnya **disimulasikan cepat dengan simulasi game yang sama** (`src/game`, tanpa render, beberapa ratus kali lebih cepat dari waktu nyata), jadi skornya realistis dan level benar-benar berpengaruh.
+
+### Cup online
+- Cup dibuat dari room. Teman join dengan kode seperti biasa. Slot kosong di bagan diisi AI.
+- Server (Durable Object room) menyimpan bagan dan menjalankan **beberapa match sekaligus**: tiap match yang melibatkan orang berjalan di server seperti match online sekarang. Match AI vs AI disimulasikan di server.
+- Orang yang sedang menunggu (match-nya sudah selesai, atau sudah gugur) melihat **bagan live**, dengan skor match lain yang terus berjalan. Menonton match lain secara langsung (mode penonton) bisa jadi tahap berikutnya.
+- Putus koneksi: aturan seperti sekarang. Kursi ditunggu 10 detik, lalu AI meneruskan; kalau AI menang, AI yang maju di bagan.
+- Bagan dan hasil disimpan di storage DO, jadi cup tetap jalan walau ada yang reload.
+
+### Tahapan (masing-masing bisa dimainkan dan di-merge sendiri)
+- **C1 – Model cup murni (±2–3 hari):** `src/game/cup.ts` berisi pembuatan bagan + unggulan + bye sesuai BWF, maju babak, nama babak, dan simulasi cepat AI vs AI. Semua dites (penempatan unggulan, bye, unggulan 1–2 hanya bisa bertemu di final, hasil simulasi sesuai level).
+- **C2 – Halaman bagan & alur cup offline (±3–4 hari):** menu Cup, halaman bagan (laptop dan HP), match cup, animasi hasil, trofi/selebrasi juara, simpan dan lanjutkan progres.
+- **C3 – Cup online (±5–7 hari):** bagan di server, beberapa match bersamaan per room, bagan live untuk yang menunggu, aturan putus koneksi dan reload, pesan dan uji kasus salah.
+- **C4 – Uji & polish (±2 hari):** uji dengan beberapa tab dan simulasi lag, performa di HP, teks, dan suara (fanfare final).
+
+**Total ±2–2,5 minggu.** C1–C2 sudah bisa dimainkan sendiri sebelum versi online jadi.
+
+### Keputusan yang perlu dari user
+1. **Format:** sistem gugur 8/16 dengan unggulan BWF saja dulu (usulan), atau langsung dengan opsi fase grup?
+2. **Match AI vs AI:** cukup hasil simulasi cepat (usulan), atau ingin bisa ditonton?
+3. **Cup online:** match berjalan bersamaan dan yang menunggu melihat bagan live (usulan), atau match dimainkan bergantian dan semua orang menonton match yang sedang berjalan?
+
 ## 12. Log keputusan
 
 | Tanggal | Keputusan |
@@ -359,6 +413,7 @@ Main sendirian tetap **tanpa lag**: kalau hanya ada satu manusia di room, match 
 | 2026-11-28 | **M4:** baju sporty dibuat dengan mengecat ulang atlas skin Kenney per area (baju polos tanpa motif, celana dengan lipatan dipertahankan, sarung tangan jadi tangan, aksen sepatu, warna kulit dan rambut) lewat `blender/build_skins.py` (numpy di Blender). Spesifikasi outfit di `shared/characters.json`. Topi baseball dibuat di kode dan ditempel ke tulang kepala |
 | 2026-11-28 | Penonton: 13 orang dari model yang sama dengan 8 outfit dan warna topi berbeda (dua dari tiga pakai topi): duduk di bangku, kursi payung dan kursi wasit (pose duduk diatur di tulang kaki, karena pack tidak punya animasi duduk), atau berdiri dekat dinding. Bersorak saat poin (lebih heboh untuk poin pemain dan akhir game), yang berdiri ikut melompat |
 | 2026-11-28 | Selebrasi pemain: angkat raket saat menang poin; di akhir match pemenang melompat dengan dua tangan terangkat, yang kalah menunduk. Papan skor flip memakai kartu `CanvasTexture` di atas panel papan yang di-bake, membalik saat angka berubah (mode latihan: rally dan rekor) |
+| 2026-12-02 | **Papan skor pakai avatar (masukan user):** nama "You"/"CPU" di papan skor atas diganti potret karakter tiap sisi. Ganda menampilkan dua wajah bertumpuk, wajahmu bercincin kuning dan di depan, dan tim kamu selalu di kiri (online juga untuk tim seberang). Level CPU tampil sebagai label kecil di bawah wajah lawan dan disembunyikan kalau lawannya orang. Nama lengkap ada di tooltip/aria-label. **Perbaikan server:** kunjungan biasa (bukan WebSocket) ke `/ws/KODE` dijawab 400 langsung oleh Worker; dulu diteruskan ke room yang menjawab 426, dan edge Cloudflare mengubahnya jadi error 500 (1101) |
 | 2026-12-01 | **D5 – uji bersama & polish (lokal).** Diuji dengan 2–3 tab, simulasi ping (`?lag=200`, ±200 ms dengan jitter) dan bot yang benar-benar memukul: semua pukulan sendiri yang diprediksi browser cocok dengan server di tick yang sama; input terlambat hampir nol (1 di awal match); koreksi besar hanya muncul saat AI memukul (browser tidak bisa menebak kapan AI menekan tombol) dan dihaluskan. Di ganda, AI partner kadang lebih dulu memukul kok yang sama: itu keputusan server, bukan bug. Diuji juga: tab teman ditutup di tengah match → kursi menunggu 10 detik lalu AI main (bergerak ±15 m dalam 10 detik), reload langsung kembali ke room/match, room tetap ada saat server dev restart, tampilan HP portrait/landscape. **Perbaikan dari uji:** (1) pemain yang giliran servis tapi diam (AFK / tab di belakang) membuat match macet untuk semua → online servis otomatis (high) setelah **8 detik**, dengan hitung mundur 3 detik terakhir di petunjuk servis; ini bagian simulasi, jadi server dan browser tetap sama; (2) pukulan/miss sendiri yang tidak diprediksi browser tapi terjadi di server sekarang tetap tampil (dulu dibuang); (3) server restart di tengah match → browser kembali ke room, tidak terjebak di match lama; (4) label lawan di skor jadi "Rivals" (nama lengkap di tooltip; dulu "Edward & Bruno" terlalu panjang di HP) dan diperbarui saat orang keluar; (5) tab di background tidak menumpuk suara pukulan. **Teks lingkaran timing (masukan user):** lingkaran tidak lagi menyuruh tombol tertentu (F dan Space sama-sama mengenai di titik itu); tanpa teks, kecuali **"Smash!"** saat kok cukup tinggi untuk smash. Kartu tutorial disesuaikan. Belum: uji di HP asli dan di deploy Cloudflare |
 | 2026-12-01 | **Lingkaran timing di semua match (masukan user):** lingkaran dari tutorial (menutup ke titik pukul, warna = kualitas, menampilkan tombol yang cocok) sekarang juga aktif saat main biasa: practice, match offline, dan online. Online tiap pemain melihat lingkarannya sendiri untuk pemainnya sendiri, termasuk tim seberang (posisinya ikut diputar 180°). Bisa dimatikan lewat switch **Timing ring** di hamburger menu (default menyala, disimpan di browser). Tidak tampil saat pause, di demo, atau setelah match selesai; tutorial tetap selalu menampilkannya |
 | 2026-12-01 | **D4 – Room online selesai.** Singles/Doubles langsung membuka room di server (Cloudflare Worker + satu Durable Object per kode). Teman join lewat kode di home atau link undangan (tombol *Copy invite link*); join memberi kursi bebas di tim yang lebih sedikit orangnya, *Sit here* pindah ke kursi AI mana pun, dan karakter yang dipakai orang lain tidak bisa dipilih. Pesan untuk kasus salah: room tidak ada ("There is no room XXXX right now…"), room penuh, server tak terjangkau, koneksi hilang, room dibuka di tab lain. Kalau server tidak bisa dihubungi, room tetap jalan offline di browser (seperti sebelumnya). **Match:** dengan ≥ 2 orang di room, Start memulai match di server untuk semua; sendirian, match tetap dijalankan di browser tanpa lag. Tiap pemain melihat dari belakang timnya sendiri (tim seberang: tampilan diputar 180°, kontrol tetap sesuai layar, skor/banner/hasil dari sudut pandangnya). Online tidak ada pause, restart, slow motion atau hit-stop (waktu ikut server); *Leave match* menyerahkan kursimu ke AI sampai match selesai dan kamu menunggu di room; *Play again* kembali ke room. Orang yang join saat match berjalan menunggu di room ("A match is on"). Putus koneksi: kursi ditunggu 10 detik (reconnect otomatis, reload langsung kembali ke match), setelah itu AI mengambil alih. Ping tampil di meter FPS. Diuji: unit test snapshot/replay/host/prediksi (78 test), smoke test server (create, join, missing, taken, full, start, servis jatuh di tick yang dikirim, reconnect), dan dua–tiga tab di browser (lobby, match dua tim, kontrol tim seberang, hasil, keluar match, reload di tengah match) |
