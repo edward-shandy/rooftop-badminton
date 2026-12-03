@@ -1,17 +1,21 @@
-// The online server: a Cloudflare Worker that hands each room socket (/ws/CODE) to that
-// code's Durable Object. The object keeps the room (seats, settings, who is who) and runs
-// its online play, one match or a whole cup, with the same game code the browsers run
-// (src/game, via src/net/runner and src/net/host).
+// The online server: a Cloudflare Worker that hands each socket (/ws/CODE) to that code's
+// Durable Object. A code is either a room (seats and settings for one match at a time) or a
+// cup lobby (friends gathering for a cup, then the cup itself). The object keeps it and runs
+// the play with the same game code the browsers run (src/game, via src/net/runner and
+// src/net/host).
 //
 // People are known by a random id their browser tab keeps (cid), so a reconnect gets its
-// seat back. A dropped person's seat waits RESUME_GRACE_MS; after that the computer takes it.
+// place back. A dropped person's place waits RESUME_GRACE_MS; after that it is given up
+// (the computer plays on for them). In a lobby, people are shown to each other by a short
+// id of their own, never by their cid.
 
 import { DurableObject } from 'cloudflare:workers';
-import type { Cup } from '../game/cup';
+import { champion, createCup, cupMax, CUP_MIN, DEFAULT_CUP, type Cup, type CupSetup } from '../game/cup';
 import type { Level, SeatId } from '../game/game';
+import { applyLobbyEdit, canStart, createLobby, joinLobby, leaveLobby, lobbyEntrants, type Lobby, type LobbyEdit } from '../game/lobby';
 import { applyEdit, createRoom, freeSeat, humans, isRoomCode, seatPerson, type Room, type RoomEdit } from '../game/room';
 import { CID_PATTERN, CLOSE_GONE, CLOSE_REPLACED, RESUME_GRACE_MS, TICK_MS, type ClientMessage, type ServerMessage } from '../net/protocol';
-import { Runner } from '../net/runner';
+import { Runner, type CupMembers } from '../net/runner';
 
 interface Env {
   ROOMS: DurableObjectNamespace<RoomHost>;
@@ -21,14 +25,17 @@ interface Attachment {
   cid: string;
   conn: number;
   code: string;
-  /** 'create' opens a new room with this code; 'join' only enters one that exists. */
+  /** 'create' opens a new room or lobby with this code; 'join' only enters one that exists. */
   mode: 'create' | 'join';
 }
 
-/** Kept in storage, so the room outlives the object going to sleep between messages. */
+/** Kept in storage, so it outlives the object going to sleep between messages. */
 interface Saved {
-  room: Room;
-  owners: Partial<Record<SeatId, string>>;
+  room?: Room | null;
+  owners?: Partial<Record<SeatId, string>>;
+  lobby?: Lobby | null;
+  /** Lobby: each person's id by cid. */
+  pids?: Record<string, string>;
   /** The last cup, finished or not (a cup in progress keeps the object awake). */
   cup?: Cup | null;
 }
@@ -39,12 +46,25 @@ const compact = (_key: string, value: unknown): unknown =>
 
 const isLevel = (v: unknown): v is Level => v === 'easy' || v === 'normal' || v === 'hard';
 
+/** A cup setup from the network, checked. */
+function cleanSetup(s: Partial<CupSetup> | undefined): CupSetup {
+  const format = s?.format === 'doubles' ? 'doubles' : 'singles';
+  return {
+    format,
+    entrants: Math.max(CUP_MIN, Math.min(cupMax(format), Math.round(Number(s?.entrants) || DEFAULT_CUP.entrants))),
+    match: { pointsToWin: s?.match?.pointsToWin === 11 ? 11 : 21, bestOf: s?.match?.bestOf === 3 ? 3 : 1 },
+    rivals: s?.rivals === 'easy' || s?.rivals === 'normal' || s?.rivals === 'hard' ? s.rivals : 'mixed',
+  };
+}
+
 export class RoomHost extends DurableObject<Env> {
   private room: Room | null = null;
   private owners: Partial<Record<SeatId, string>> = {};
+  private lobby: Lobby | null = null;
+  private pids: Record<string, string> = {};
   /** Each cid's newest connection; an older one still open has been replaced. */
   private readonly live = new Map<string, number>();
-  /** When each dropped person left, while their seat waits. */
+  /** When each dropped person left, while their place waits. */
   private readonly gone = new Map<string, number>();
   private nextConn = 1;
   private readonly runner = new Runner((cids, message) => (cids === 'all' ? this.broadcast(message) : this.sendTo(cids, message)));
@@ -55,11 +75,15 @@ export class RoomHost extends DurableObject<Env> {
     super(ctx, env);
     const saved = ctx.storage.kv.get<Saved>('room');
     if (saved) {
-      this.room = saved.room;
-      this.owners = saved.owners;
-      // A match never sleeps, so a woken room has none running; a finished cup stays to look at.
-      this.room.playing = false;
-      if (saved.cup) this.runner.cup = saved.cup;
+      this.room = saved.room ?? null;
+      this.owners = saved.owners ?? {};
+      this.lobby = saved.lobby ?? null;
+      this.pids = saved.pids ?? {};
+      // Play never sleeps, so a woken object has none running; a finished cup stays to look at.
+      if (this.room) this.room.playing = false;
+      if (this.lobby) this.lobby.state = 'open';
+      // Only a finished cup is kept (to look at): one cut off part way cannot carry on.
+      if (saved.cup && champion(saved.cup)) this.runner.cup = saved.cup;
     }
     for (const socket of ctx.getWebSockets()) {
       const a = attachmentOf(socket);
@@ -100,16 +124,17 @@ export class RoomHost extends DurableObject<Env> {
       this.hello(socket, a, m);
       return;
     }
-    // Everything else needs a seat, held by this very connection.
-    const seat = this.seatOf(a.cid);
-    if (!seat || this.live.get(a.cid) !== a.conn || !this.room) return;
+    // Everything else needs a place, held by this very connection.
+    if (!this.isMember(a.cid) || this.live.get(a.cid) !== a.conn) return;
     if (m.type === 'input') this.runner.input(a.cid, m.inputs);
-    else if (m.type === 'edit') this.edit(seat, m.edit);
-    else if (m.type === 'start') this.start();
     else if (m.type === 'leave') this.runner.leave(a.cid);
+    else if (m.type === 'matchReady') this.runner.matchReady(a.cid, Date.now());
+    else if (m.type === 'start') this.start(a.cid);
+    else if (m.type === 'edit' && this.room) this.edit(this.seatOf(a.cid)!, m.edit);
+    else if (m.type === 'lobbyEdit' && this.lobby) this.lobbyEdit(this.pids[a.cid], m.edit);
     else if (m.type === 'bye') {
       this.live.delete(a.cid);
-      this.gone.set(a.cid, 0); // long gone: the next check frees the seat
+      this.gone.set(a.cid, 0); // long gone: the next check gives the place up
       this.expire();
       socket.close(1000, 'bye');
     }
@@ -123,7 +148,7 @@ export class RoomHost extends DurableObject<Env> {
     this.dropped(socket);
   }
 
-  /** Someone arrives: back to their seat, into a new room, or into a free seat. */
+  /** Someone arrives: back to their place, into a new room or lobby, or into a free place. */
   private hello(socket: WebSocket, a: Attachment, m: Extract<ClientMessage, { type: 'hello' }>): void {
     const name = typeof m.name === 'string' ? m.name.slice(0, 64) : '';
     const character = typeof m.character === 'string' ? m.character : '';
@@ -139,33 +164,55 @@ export class RoomHost extends DurableObject<Env> {
     this.live.set(a.cid, a.conn);
     this.gone.delete(a.cid);
 
-    if (this.seatOf(a.cid)) {
-      // Coming back: same seat, the cup's draw, and straight back into a match still running.
-      this.broadcastRoom();
+    if (this.isMember(a.cid)) {
+      // Coming back: same place, the cup's draw, and straight back into a match still running.
+      this.broadcastAll();
       this.runner.rejoin(a.cid, Date.now());
       return;
     }
-    const occupied = this.room !== null && humans(this.room).length > 0;
+    const occupied = (this.room !== null && humans(this.room).length > 0) || (this.lobby !== null && this.lobby.people.length > 0);
     if (!occupied) {
-      if (a.mode !== 'create') return this.refuse(socket, 'missing');
-      if (!isRoomCode(a.code)) return this.refuse(socket, 'missing');
-      const format = m.format === 'doubles' ? 'doubles' : 'singles';
-      const room = createRoom(a.code, format, { name, character }, isLevel(m.level) ? m.level : 'normal');
-      if (m.points === 21) room.pointsToWin = 21;
-      if (m.bestOf === 3) room.bestOf = 3;
-      this.room = room;
-      this.owners = { near0: a.cid };
+      if (a.mode !== 'create' || !isRoomCode(a.code)) return this.refuse(socket, 'missing');
+      this.runner.stop();
+      if (m.cup) {
+        // A cup lobby, with you as its host.
+        const pid = this.newPid();
+        this.room = null;
+        this.owners = {};
+        this.lobby = createLobby(a.code, cleanSetup(m.cup), { id: pid, name, character });
+        this.pids = { [a.cid]: pid };
+      } else {
+        const format = m.format === 'doubles' ? 'doubles' : 'singles';
+        const room = createRoom(a.code, format, { name, character }, isLevel(m.level) ? m.level : 'normal');
+        if (m.points === 21) room.pointsToWin = 21;
+        if (m.bestOf === 3) room.bestOf = 3;
+        this.room = room;
+        this.owners = { near0: a.cid };
+        this.lobby = null;
+        this.pids = {};
+      }
     } else {
-      // Someone else's room: a new room cannot use this code.
+      // Someone else's: a new one cannot use this code.
       if (a.mode === 'create') return this.refuse(socket, 'taken');
-      const seat = seatPerson(this.room!, { name, character });
-      if (!seat) return this.refuse(socket, 'full');
-      this.owners[seat] = a.cid;
+      if (this.lobby) {
+        const pid = this.newPid();
+        if (!joinLobby(this.lobby, { id: pid, name, character })) return this.refuse(socket, 'full');
+        this.pids[a.cid] = pid;
+      } else {
+        const seat = seatPerson(this.room!, { name, character });
+        if (!seat) return this.refuse(socket, 'full');
+        this.owners[seat] = a.cid;
+      }
     }
     this.save();
-    this.broadcastRoom();
-    // Someone new sees the cup (a spectator until the next one).
+    this.broadcastAll();
+    // Someone new sees the cup on (a spectator until the next one).
     this.runner.rejoin(a.cid, Date.now());
+  }
+
+  private newPid(): string {
+    const used = new Set(Object.values(this.pids));
+    for (let i = 1; ; i++) if (!used.has(`p${i}`)) return `p${i}`;
   }
 
   private refuse(socket: WebSocket, type: 'missing' | 'full' | 'taken'): void {
@@ -197,19 +244,41 @@ export class RoomHost extends DurableObject<Env> {
     this.broadcastRoom();
   }
 
-  /** Start pressed: the room's match, or its cup. */
-  private start(): void {
-    const room = this.room!;
+  private lobbyEdit(pid: string, edit: LobbyEdit): void {
+    if (!applyLobbyEdit(this.lobby!, pid, edit)) return;
+    this.save();
+    this.broadcastLobby();
+  }
+
+  /** Start pressed: the room's match, or (the host) the lobby's cup. */
+  private start(cid: string): void {
     if (this.runner.playing) return;
     const now = Date.now();
-    if (room.mode === 'cup') this.runner.startCup(room, this.owners, now);
-    else this.runner.startMatch(room, this.owners, now);
+    if (this.lobby) {
+      const lobby = this.lobby;
+      if (!canStart(lobby, this.pids[cid])) return;
+      // The draw is made now, by lot.
+      const seed = (now & 0x7fffffff) | 1;
+      const { specs, members } = lobbyEntrants(lobby, seed);
+      const cup = createCup(specs, lobby.setup.format, lobby.setup.match, seed);
+      const cidOf = Object.fromEntries(Object.entries(this.pids).map(([c, p]) => [p, c]));
+      const byPlace: CupMembers = {};
+      for (const [entrant, people] of Object.entries(members)) {
+        byPlace[entrant] = people.map((pid) => ({ cid: cidOf[pid], name: lobby.people.find((p) => p.id === pid)?.name || 'Player' }));
+      }
+      lobby.state = 'playing';
+      for (const p of lobby.people) p.ready = false;
+      this.runner.startCup(cup, byPlace, now, seed);
+      // Everyone off to the draw.
+      this.broadcastLobby();
+      this.save();
+    } else if (this.room) this.runner.startMatch(this.room, this.owners, now);
     this.sync();
     this.timer ??= setInterval(() => this.tick(), TICK_MS);
   }
 
   private tick(): void {
-    this.runner.tick(this.room, this.owners, Date.now());
+    this.runner.tick(Date.now());
     this.sync();
     if (!this.runner.busy && this.timer) {
       clearInterval(this.timer);
@@ -217,57 +286,71 @@ export class RoomHost extends DurableObject<Env> {
     }
   }
 
-  /** Whether the room is playing follows the runner; the room goes out when that changes. */
+  /** Whether the room or lobby is playing follows the runner; it goes out when that changes. */
   private sync(): void {
-    const room = this.room;
-    if (!room) return;
     const playing = this.runner.playing;
-    if (room.playing !== playing || this.runner.roomChanged) {
-      const was = room.playing;
-      room.playing = playing;
-      this.runner.roomChanged = false;
-      if (was !== playing) this.broadcastRoom();
-      this.save();
+    let changed = this.runner.roomChanged;
+    this.runner.roomChanged = false;
+    if (this.room && this.room.playing !== playing) {
+      this.room.playing = playing;
+      this.broadcastRoom();
+      changed = true;
     }
+    if (this.lobby && (this.lobby.state === 'playing') !== playing) {
+      // The cup is over: back to gathering for the next one (the draw stays to look at).
+      this.lobby.state = playing ? 'playing' : 'open';
+      this.broadcastLobby();
+      changed = true;
+    }
+    if (changed) this.save();
   }
 
-  /** A socket closed: if it held a seat, the seat waits a while for its person. */
+  /** A socket closed: if it held a place, the place waits a while for its person. */
   private dropped(socket: WebSocket): void {
     const a = attachmentOf(socket);
     if (!a || this.live.get(a.cid) !== a.conn) return;
     this.live.delete(a.cid);
-    if (!this.seatOf(a.cid)) return;
+    if (!this.isMember(a.cid)) return;
     this.gone.set(a.cid, Date.now());
     this.graceTimer ??= setTimeout(() => this.expire(), RESUME_GRACE_MS + 50);
   }
 
-  /** Seats whose people have been gone too long go to the computer. */
+  /** Places whose people have been gone too long are given up. */
   private expire(): void {
     this.graceTimer = null;
     const now = Date.now();
     for (const [cid, at] of this.gone) {
       if (now - at < RESUME_GRACE_MS) continue;
       this.gone.delete(cid);
-      const seat = this.seatOf(cid);
-      if (!seat || !this.room) continue;
-      delete this.owners[seat];
-      freeSeat(this.room, seat);
-      this.runner.leave(cid);
+      this.runner.gone(cid);
+      if (this.room) {
+        const seat = this.seatOf(cid);
+        if (!seat) continue;
+        delete this.owners[seat];
+        freeSeat(this.room, seat);
+      } else if (this.lobby && this.pids[cid]) {
+        const pid = this.pids[cid];
+        delete this.pids[cid];
+        if (!leaveLobby(this.lobby, pid)) this.lobby.people = [];
+      }
     }
     if (this.gone.size) this.graceTimer = setTimeout(() => this.expire(), 1000);
-    if (this.room && humans(this.room).length === 0) {
-      // Nobody left: the room is gone, and its code free again.
+    const empty = (this.room && humans(this.room).length === 0) || (this.lobby && this.lobby.people.length === 0);
+    if (empty) {
+      // Nobody left: it is gone, and its code free again.
       this.runner.stop();
       if (this.timer) clearInterval(this.timer);
       this.timer = null;
       this.room = null;
+      this.lobby = null;
       this.owners = {};
+      this.pids = {};
       this.ctx.storage.kv.delete('room');
       return;
     }
     this.sync();
     this.save();
-    this.broadcastRoom();
+    this.broadcastAll();
   }
 
   private seatOf(cid: string): SeatId | null {
@@ -275,12 +358,22 @@ export class RoomHost extends DurableObject<Env> {
     return null;
   }
 
+  /** Whether a cid has a place here (a room seat, or a place in the lobby). */
+  private isMember(cid: string): boolean {
+    return this.room ? this.seatOf(cid) !== null : this.lobby ? cid in this.pids : false;
+  }
+
   private socketOf(cid: string, conn: number): WebSocket | null {
     return this.ctx.getWebSockets().find((s) => attachmentOf(s)?.cid === cid && attachmentOf(s)?.conn === conn) ?? null;
   }
 
   private save(): void {
-    if (this.room) this.ctx.storage.kv.put<Saved>('room', { room: this.room, owners: this.owners, cup: this.runner.cup });
+    if (this.room || this.lobby) this.ctx.storage.kv.put<Saved>('room', { room: this.room, owners: this.owners, lobby: this.lobby, pids: this.pids, cup: this.runner.cup });
+  }
+
+  private broadcastAll(): void {
+    this.broadcastRoom();
+    this.broadcastLobby();
   }
 
   /** The room to everyone in it, each told which seat is theirs. */
@@ -291,6 +384,17 @@ export class RoomHost extends DurableObject<Env> {
       const a = attachmentOf(socket);
       const seat = a && this.live.get(a.cid) === a.conn ? this.seatOf(a.cid) : null;
       if (seat) send(socket, { type: 'room', room, you: seat });
+    }
+  }
+
+  /** The lobby to everyone in it, each told which person they are. */
+  private broadcastLobby(): void {
+    const lobby = this.lobby;
+    if (!lobby) return;
+    for (const socket of this.ctx.getWebSockets()) {
+      const a = attachmentOf(socket);
+      const pid = a && this.live.get(a.cid) === a.conn ? this.pids[a.cid] : undefined;
+      if (pid) send(socket, { type: 'lobby', lobby, you: pid });
     }
   }
 
@@ -308,12 +412,12 @@ export class RoomHost extends DurableObject<Env> {
     }
   }
 
-  /** A message to everyone seated in the room. */
+  /** A message to everyone here. */
   private broadcast(message: ServerMessage): void {
     const text = JSON.stringify(message, compact);
     for (const socket of this.ctx.getWebSockets()) {
       const a = attachmentOf(socket);
-      if (!a || this.live.get(a.cid) !== a.conn || !this.seatOf(a.cid)) continue;
+      if (!a || this.live.get(a.cid) !== a.conn || !this.isMember(a.cid)) continue;
       try {
         socket.send(text);
       } catch {

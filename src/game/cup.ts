@@ -13,10 +13,10 @@
 // Pure logic: no Three.js or DOM, so a server can run cups too. Plain JSON, so a cup can
 // be saved and sent as it is.
 
-import { Game, type Format, type Level, type SeatId } from './game';
+import { Game, type Format, type Level } from './game';
 import type { MatchConfig } from './match';
 import { createRng } from './rng';
-import { PEOPLE, type Room } from './room';
+import { PEOPLE } from './room';
 import { SIM_DT } from './shuttle';
 
 export const CUP_MIN = 2;
@@ -46,7 +46,7 @@ export const cupMax = (format: Format) => (format === 'doubles' ? CUP_MAX_DOUBLE
  * after them. With `rivals` 'mixed' the strongest third is Hard, the middle Normal and the
  * rest Easy.
  */
-function computerEntrants(count: number, per: number, taken: string[], rivals: CupRivals, rng: () => number): EntrantSpec[] {
+export function computerEntrants(count: number, per: number, taken: string[], rivals: CupRivals, rng: () => number): EntrantSpec[] {
   const pool = PEOPLE.map((p) => p.id).filter((id) => !taken.includes(id));
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -78,43 +78,6 @@ export function soloEntrants(setup: CupSetup, you: { name: string; character: st
   if (per === 1) return [{ id: YOU, name: you.name || 'You', characters: [you.character], human: true, level: partnerLevel }, ...others];
   const extra = computerEntrants(1, 1, [you.character, ...others.flatMap((e) => e.characters)], 'normal', rng)[0];
   return [{ id: YOU, name: you.name || 'You', characters: [you.character, extra.characters[0]], human: true, level: partnerLevel }, ...others];
-}
-
-/** A room seat in a cup: whose entrant it is (people only). */
-export const entrantOfSeat = (format: Format, seat: SeatId): string => (format === 'doubles' ? `team:${seat.startsWith('near') ? 'near' : 'far'}` : `seat:${seat}`);
-
-/**
- * The entrants of an online cup from a room: every person (singles), or every side with a
- * person in it as a team (doubles, the other seat of the side played by the computer at
- * its level), then computer entrants up to the room's number in characters nobody wears.
- */
-export function roomEntrants(room: Room, seed: number): EntrantSpec[] {
-  const rng = createRng(seed ^ 0xc0ffee);
-  const cup = room.cup!;
-  const people: EntrantSpec[] = [];
-  if (room.format === 'doubles') {
-    for (const side of ['near', 'far'] as const) {
-      const seats = room.seats.filter((s) => s.side === side).sort((a, b) => a.slot - b.slot);
-      const persons = seats.filter((s) => s.human);
-      if (!persons.length) continue;
-      const partner = seats.find((s) => !s.human);
-      people.push({
-        id: `team:${side}`,
-        name: seats.map((s) => (s.human ? s.name || 'Player' : s.name)).join(' & '),
-        characters: seats.map((s) => s.character),
-        human: true,
-        level: partner?.level ?? 'normal',
-      });
-    }
-  } else {
-    for (const s of room.seats.filter((x) => x.human)) {
-      people.push({ id: `seat:${s.id}`, name: s.name || 'Player', characters: [s.character], human: true, level: 'normal' });
-    }
-  }
-  const per = room.format === 'doubles' ? 2 : 1;
-  const n = Math.max(CUP_MIN, people.length, Math.min(cupMax(room.format), cup.entrants));
-  const taken = room.seats.map((s) => s.character).filter(Boolean);
-  return [...people, ...computerEntrants(n - people.length, per, taken, cup.rivals, rng)];
 }
 
 export interface Entrant {

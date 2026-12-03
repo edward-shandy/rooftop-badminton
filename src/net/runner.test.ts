@@ -1,85 +1,102 @@
 import { describe, expect, it } from 'vitest';
-import { champion, entrantOf } from '../game/cup';
-import { applyEdit, createRoom, seatPerson, type Room } from '../game/room';
+import { champion, createCup, DEFAULT_CUP, entrantOf } from '../game/cup';
+import { applyLobbyEdit, createLobby, joinLobby, lobbyEntrants } from '../game/lobby';
+import { createRoom, seatPerson } from '../game/room';
 import type { ServerMessage } from './protocol';
-import { CUP_COUNTDOWN, Runner, type Owners } from './runner';
+import { CUP_COUNTDOWN, Runner, type CupMembers, type Owners } from './runner';
 
 type Sent = { to: string[] | 'all'; m: ServerMessage };
+type Start = Extract<ServerMessage, { type: 'start' }>;
 
-function setup(format: 'singles' | 'doubles', people: string[]) {
-  const room = createRoom('ABCD', format, { name: people[0], character: 'cat' });
-  applyEdit(room, 'near0', { kind: 'mode', mode: 'cup' });
-  applyEdit(room, 'near0', { kind: 'cupEntrants', entrants: 4 });
-  applyEdit(room, 'near0', { kind: 'cupLength', pointsToWin: 11, bestOf: 1 });
-  const owners: Owners = { near0: people[0] };
-  for (const name of people.slice(1)) owners[seatPerson(room, { name, character: 'ace' })!] = name;
+/** A lobby of people (cid = their id here) made into a cup with its members. */
+function cupOf(format: 'singles' | 'doubles', people: string[], pair = false) {
+  const lobby = createLobby('ABCD', { ...DEFAULT_CUP, format, entrants: 4, match: { pointsToWin: 11, bestOf: 1 } }, { id: people[0], name: people[0], character: 'cat' });
+  for (const p of people.slice(1)) joinLobby(lobby, { id: p, name: p, character: '' });
+  if (pair) applyLobbyEdit(lobby, people[1], { kind: 'team', team: lobby.people[0].team });
+  const { specs, members } = lobbyEntrants(lobby, 3);
+  const cup = createCup(specs, format, lobby.setup.match, 3);
+  const byPlace: CupMembers = {};
+  for (const [id, list] of Object.entries(members)) byPlace[id] = list.map((cid) => ({ cid, name: cid }));
+  return { cup, byPlace };
+}
+
+function runner() {
   const sent: Sent[] = [];
-  const runner = new Runner((to, m) => sent.push({ to, m }));
-  return { room, owners, sent, runner };
+  return { sent, r: new Runner((to, m) => sent.push({ to, m })) };
 }
 
 /** Runs the clock in server ticks until `done` or a limit. */
-function run(r: Runner, room: Room, owners: Owners, clock: { now: number }, done: () => boolean, seconds = 900): void {
+function run(r: Runner, clock: { now: number }, done: () => boolean, seconds = 900): void {
   for (let i = 0; i < (seconds * 1000) / 33 && !done(); i++) {
     clock.now += 33;
-    r.tick(room, owners, clock.now);
+    r.tick(clock.now);
   }
 }
 
 describe('Online cups', () => {
-  it('puts everyone in the room in the draw, starts their matches after a countdown, and plays to a champion', () => {
-    const { room, owners, sent, runner } = setup('singles', ['ann', 'bo']);
-    expect(room.seats).toHaveLength(4); // a singles cup room has four places
+  it('starts matches with people after a countdown, and plays to a champion', () => {
+    const { cup, byPlace } = cupOf('singles', ['ann', 'bo']);
+    const { sent, r } = runner();
     const clock = { now: 1000 };
-    runner.startCup(room, owners, clock.now, 5);
-    const cup = runner.cup!;
-    expect(cup.entrants).toHaveLength(4);
-    expect(cup.entrants.filter((e) => e.human).map((e) => e.id).sort()).toEqual(['seat:far0', 'seat:near0']);
-    expect(runner.playing).toBe(true);
-    // Nobody starts before the countdown.
-    run(runner, room, owners, clock, () => false, CUP_COUNTDOWN - 1);
+    r.startCup(cup, byPlace, clock.now, 5);
+    expect(r.playing).toBe(true);
+    run(r, clock, () => false, CUP_COUNTDOWN - 1);
     expect(sent.some((s) => s.m.type === 'start')).toBe(false);
-    run(runner, room, owners, clock, () => sent.some((s) => s.m.type === 'start'), 3);
-    const starts = sent.filter((s) => s.m.type === 'start');
-    expect(starts.length).toBeGreaterThan(0);
-    for (const s of starts) {
-      const m = s.m as Extract<ServerMessage, { type: 'start' }>;
+    run(r, clock, () => sent.some((s) => s.m.type === 'start'), 3);
+    for (const s of sent.filter((x) => x.m.type === 'start')) {
+      const m = s.m as Start;
       expect(m.matchId).toMatch(/^r\d+m\d+$/);
       expect(['near0', 'far0']).toContain(m.you);
-      expect(m.config.autoServe).toBeGreaterThan(0);
       expect(Object.values(m.cast).every(Boolean)).toBe(true);
     }
     // Idle players still get through it (serves go by themselves), to a champion.
-    run(runner, room, owners, clock, () => champion(cup) !== null);
+    run(r, clock, () => champion(cup) !== null);
     expect(champion(cup)).not.toBeNull();
-    run(runner, room, owners, clock, () => !runner.busy, 10);
-    expect(runner.playing).toBe(false);
+    run(r, clock, () => !r.busy, 10);
+    expect(r.playing).toBe(false);
     expect(sent.some((s) => s.m.type === 'end' && s.m.matchId)).toBe(true);
-    expect(sent.some((s) => s.m.type === 'cup' && s.to === 'all')).toBe(true);
+    // The last word everyone had about the cup names its champion.
+    const last = sent.filter((s) => s.m.type === 'cup').at(-1)!.m as Extract<ServerMessage, { type: 'cup' }>;
+    expect(champion(last.cup!)).not.toBeNull();
   });
 
-  it('makes a doubles team of two people on the same side, and lets one leave mid-match', () => {
-    const { room, owners, sent, runner } = setup('doubles', ['ann']);
-    // A friend sits next to Ann.
-    owners.near1 = 'cy';
-    Object.assign(room.seats.find((s) => s.id === 'near1')!, { human: true, name: 'Cy', character: 'mira' });
+  it('starts a match at once when everyone in it is ready', () => {
+    const { cup, byPlace } = cupOf('singles', ['ann', 'bo']);
+    const { sent, r } = runner();
     const clock = { now: 0 };
-    runner.startCup(room, owners, clock.now, 9);
-    const cup = runner.cup!;
-    const team = entrantOf(cup, 'team:near')!;
-    expect(team.characters).toEqual(['cat', 'mira']);
-    expect(cup.entrants.filter((e) => e.human)).toHaveLength(1);
-    run(runner, room, owners, clock, () => sent.some((s) => s.m.type === 'start'), CUP_COUNTDOWN + 2);
-    const toAnn = sent.find((s) => s.m.type === 'start' && s.to !== 'all' && s.to.includes('ann'))!.m as Extract<ServerMessage, { type: 'start' }>;
-    const toCy = sent.find((s) => s.m.type === 'start' && s.to !== 'all' && s.to.includes('cy'))!.m as Extract<ServerMessage, { type: 'start' }>;
+    r.startCup(cup, byPlace, clock.now, 5);
+    run(r, clock, () => false, 1);
+    const ann = Object.values(byPlace).findIndex((l) => l[0]?.cid === 'ann');
+    expect(ann).toBeGreaterThanOrEqual(0);
+    r.matchReady('ann', clock.now);
+    const cupMsg = sent.filter((s) => s.m.type === 'cup').at(-1)!.m as Extract<ServerMessage, { type: 'cup' }>;
+    const counting = Object.entries(cupMsg.ready).find(([, [ready]]) => ready === 1);
+    expect(counting?.[1]).toEqual([1, expect.any(Number)]);
+    // Ann's rival may be the computer (then her ready alone starts it) or Bo.
+    const [, [, of]] = counting!;
+    if (of === 2) r.matchReady('bo', clock.now);
+    run(r, clock, () => sent.some((s) => s.m.type === 'start' && s.to !== 'all' && s.to.includes('ann')), 1);
+    expect(sent.some((s) => s.m.type === 'start' && s.to !== 'all' && s.to.includes('ann'))).toBe(true);
+    expect(clock.now).toBeLessThan(CUP_COUNTDOWN * 1000 / 2);
+  });
+
+  it('gives a doubles team of two friends the same match, in the two seats of one side', () => {
+    const { cup, byPlace } = cupOf('doubles', ['ann', 'cy'], true);
+    const { sent, r } = runner();
+    const team = cup.entrants.find((e) => byPlace[e.id]?.length === 2)!;
+    expect(entrantOf(cup, team.id)!.characters).toHaveLength(2);
+    const clock = { now: 0 };
+    r.startCup(cup, byPlace, clock.now, 9);
+    run(r, clock, () => sent.some((s) => s.m.type === 'start'), CUP_COUNTDOWN + 2);
+    const toAnn = sent.find((s) => s.m.type === 'start' && s.to !== 'all' && s.to.includes('ann'))!.m as Start;
+    const toCy = sent.find((s) => s.m.type === 'start' && s.to !== 'all' && s.to.includes('cy'))!.m as Start;
     expect(toAnn.matchId).toBe(toCy.matchId);
-    // Same team, the two seats of one side.
     expect(toAnn.you[0]).toBe(toCy.you[0]);
     expect(toAnn.you).not.toBe(toCy.you);
-    // Both leave: the computer finishes their match quickly.
-    runner.leave('ann');
-    runner.leave('cy');
-    run(runner, room, owners, clock, () => champion(cup) !== null, 120);
+    // Both gone for good: the computer plays their places to the end of the cup.
+    r.gone('ann');
+    r.gone('cy');
+    run(r, clock, () => champion(cup) !== null, 120);
     expect(champion(cup)).not.toBeNull();
   });
 
@@ -87,17 +104,16 @@ describe('Online cups', () => {
     const room = createRoom('ABCD', 'singles', { name: 'Ann', character: 'cat' });
     const owners: Owners = { near0: 'ann' };
     owners[seatPerson(room, { name: 'Bo', character: 'ace' })!] = 'bo';
-    const sent: Sent[] = [];
-    const runner = new Runner((to, m) => sent.push({ to, m }));
-    runner.startMatch(room, owners, 0);
-    const starts = sent.filter((s) => s.m.type === 'start').map((s) => s.m as Extract<ServerMessage, { type: 'start' }>);
+    const { sent, r } = runner();
+    r.startMatch(room, owners, 0);
+    const starts = sent.filter((s) => s.m.type === 'start').map((s) => s.m as Start);
     expect(starts.map((m) => m.you).sort()).toEqual(['far0', 'near0']);
     expect(starts[0].matchId).toBeUndefined();
-    runner.leave('ann');
-    runner.leave('bo');
+    r.leave('ann');
+    r.leave('bo');
     const clock = { now: 0 };
-    run(runner, room, owners, clock, () => !runner.busy, 60);
-    expect(runner.playing).toBe(false);
+    run(r, clock, () => !r.busy, 60);
+    expect(r.playing).toBe(false);
     expect(sent.some((s) => s.m.type === 'end' && s.to === 'all')).toBe(true);
   });
 });

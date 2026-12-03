@@ -3,6 +3,7 @@
 // a while), and hands the server's messages to the game.
 
 import type { SeatId } from '../game/game';
+import type { Lobby } from '../game/lobby';
 import type { Room } from '../game/room';
 import { RESUME_GRACE_MS, type ClientMessage, type ServerMessage } from './protocol';
 
@@ -77,8 +78,12 @@ export class Online {
   rtt = 0;
   room: Room | null = null;
   you: SeatId | null = null;
+  /** A cup lobby instead of a room, and which person in it you are. */
+  lobby: Lobby | null = null;
+  lobbyYou: string | null = null;
 
   onRoom: (room: Room, you: SeatId) => void = () => {};
+  onLobby: (lobby: Lobby, you: string) => void = () => {};
   /** The server turned us away, or the connection is gone for good. */
   onRefused: (why: Refusal) => void = () => {};
   onMessage: (m: ServerMessage) => void = () => {};
@@ -109,6 +114,8 @@ export class Online {
     this.seated = false;
     this.room = null;
     this.you = null;
+    this.lobby = null;
+    this.lobbyYou = null;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
     if (this.pinger) clearInterval(this.pinger);
@@ -157,6 +164,14 @@ export class Online {
     if (m.type === 'pong') {
       const sample = performance.now() - m.t;
       this.rtt = this.rtt ? this.rtt * 0.8 + sample * 0.2 : sample;
+    } else if (m.type === 'lobby') {
+      this.seated = true;
+      this.droppedAt = 0;
+      remember(m.lobby.code);
+      this.lobby = m.lobby;
+      this.lobbyYou = m.you;
+      this.setStatus('open');
+      this.onLobby(m.lobby, m.you);
     } else if (m.type === 'room') {
       this.seated = true;
       this.droppedAt = 0;

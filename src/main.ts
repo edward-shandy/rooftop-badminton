@@ -20,7 +20,6 @@ import {
   champion,
   createCup,
   entrantOf,
-  entrantOfSeat,
   isOut,
   matchesToSimulate,
   MatchSim,
@@ -32,6 +31,7 @@ import {
   type Cup,
   type CupSetup,
 } from './game/cup';
+import type { Lobby } from './game/lobby';
 import { racketColumn } from './game/shots';
 import { buzzHit } from './input/haptics';
 import { Keyboard } from './input/keyboard';
@@ -106,6 +106,12 @@ let cupCast: Record<SeatId, string> | null = null;
  * always your room seat).
  */
 let netCup: Extract<ServerMessage, { type: 'cup' }> | null = null;
+/** Online: the cup lobby you are in, which person in it you are, and the match you said you are ready for. */
+let lobby: Lobby | null = null;
+let lobbyYou: string | null = null;
+let matchReadyFor: string | null = null;
+/** Opening a lobby of your own (its code may be taken: then another). */
+let creatingLobby: CupSetup | null = null;
 let netCupSeen: Cup | null = null;
 let netCupMatch: string | null = null;
 let netCast: Record<SeatId, string> | null = null;
@@ -394,7 +400,8 @@ quick.onRestart = () => {
 /** Leaves a game: back to the room it came from, or to the start menu. */
 function leaveGame(): void {
   const fromCup = cupMatch !== null;
-  const fromRoom = !fromCup && lastConfig?.mode === 'match' && room !== null;
+  const fromLobby = !fromCup && online.active && lobby !== null;
+  const fromRoom = !fromCup && !fromLobby && lastConfig?.mode === 'match' && room !== null;
   cupMatch = null;
   cupCast = null;
   netCupMatch = null;
@@ -412,6 +419,7 @@ function leaveGame(): void {
   coach.hide();
   paused = false;
   if (fromCup) showCup();
+  else if (fromLobby) showLobby();
   else if (fromRoom) showRoom();
   else showHome();
 }
@@ -431,12 +439,15 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
     if (quick.open) quick.setOpen(false);
     else if (roomScreen.visible) roomScreen.onBack();
-    else if (cupScreen.visible) cupScreen.onBack();
+    // Esc leaves a cup page you are on alone; it never walks you out of an online lobby.
+    else if (cupScreen.visible && !online.active) cupScreen.onBack();
     else if (game && game.state !== 'over' && !menu.visible) quick.setOpen(true);
   } else if (e.code === 'Enter') {
     if (coach.finished && !quick.open) coach.onPlay();
     else if (hud.resultVisible) hud.onAgain();
     else if (roomScreen.visible && !roomScreen.typing) roomScreen.onStart();
+    else if (cupScreen.lobbyShown && !cupScreen.typing) cupScreen.lobbyEnter();
+    else if (cupScreen.visible && online.active && lobby && netCup?.cup && netCupAction().kind === 'starting') cupScreen.onMatchReady();
     else if (cupScreen.visible && cupSave && !online.active && cupAction().kind === 'play') cupScreen.onPlay();
     else if (cupScreen.visible && !cupSave && !online.active) cupScreen.startSetup();
     else if (menu.visible) menu.start();
@@ -537,10 +548,10 @@ function setSeat(seat: SeatId): void {
 /** The other team by name when people play in it (online), or null against the computer. */
 function rivalNames(): string | null {
   const people = lastConfig?.humans ?? [];
-  if (!net || !room) return null;
+  if (!net) return null;
   const theirs = (['near0', 'near1', 'far0', 'far1'] as SeatId[]).filter((seat) => sideOfSeat(seat) !== mySide());
   // People who play in this match on the other side; in a room match only those still here.
-  const still = (seat: SeatId) => netCupMatch !== null || room!.seats.some((s) => s.id === seat && s.human);
+  const still = (seat: SeatId) => netCupMatch !== null || !room || room.seats.some((s) => s.id === seat && s.human);
   if (!theirs.some((seat) => people.includes(seat) && still(seat))) return null;
   return theirs
     .filter((seat) => netNames?.[seat])
@@ -571,13 +582,6 @@ function showTeams(): void {
 function showRoom(): void {
   menu.hide();
   setSeat(online.active && online.you ? online.you : 'near0');
-  // A cup on in the room (or just won, not yet left): its draw instead.
-  const c = netCup?.cup;
-  if (online.active && room?.mode === 'cup' && c && c !== netCupSeen && (room.playing || champion(c))) {
-    roomScreen.hide();
-    showNetCup();
-    return;
-  }
   cupScreen.hide();
   roomScreen.setStatus(online.connected ? 'online' : online.active ? 'connecting' : 'offline');
   roomScreen.show(room!, pictures(), mySeat);
@@ -619,6 +623,7 @@ online.onRoom = (r, you) => {
   const first = joining !== null;
   joining = null;
   room = r;
+  lobby = null;
   setSeat(you);
   if (first) {
     menu.showJoinNote(null);
@@ -632,6 +637,18 @@ online.onRoom = (r, you) => {
   else if (net) showTeams();
   ensureCast();
 };
+online.onLobby = (l, you) => {
+  const first = joining !== null || creatingLobby !== null;
+  joining = null;
+  creatingLobby = null;
+  lobby = l;
+  lobbyYou = you;
+  room = null;
+  if (first) menu.showJoinNote(null);
+  // A cup that ended while a match of it was on screen: the result stays until you leave it.
+  if (net && game && l.state === 'open' && game.state !== 'over' && !hud.resultVisible) leaveGame();
+  else if (!game) showLobby();
+};
 online.onStatus = (status) => {
   if (roomScreen.visible) roomScreen.setStatus(status === 'open' ? 'online' : 'connecting');
 };
@@ -641,6 +658,31 @@ online.onRefused = (why: Refusal) => {
     joining = null;
     const note = why === 'missing' ? T.roomMissing(code) : why === 'full' ? T.roomFull(code) : T.unreachable;
     menu.showJoinNote(note, 'warn');
+    return;
+  }
+  if (creatingLobby) {
+    const setup = creatingLobby;
+    if (why === 'taken') {
+      // Someone else's already has this code: another.
+      online.connect(newCode(), 'create', { ...hello(), cup: setup });
+      return;
+    }
+    creatingLobby = null;
+    cupScreen.setupNote(T.unreachable);
+    return;
+  }
+  if (lobby) {
+    // Lost the lobby (connection gone for good, or another tab took over): home, and say so.
+    lobby = null;
+    net = null;
+    if (game) {
+      game = null;
+      hud.hideAll();
+      hideDoubles();
+    }
+    cupScreen.hide();
+    showHome();
+    menu.showJoinNote(why === 'replaced' ? T.replaced : T.connectionLost, 'warn');
     return;
   }
   if (why === 'taken' && room) {
@@ -676,8 +718,8 @@ online.onMessage = (m: ServerMessage) => {
   else if (m.type === 'cup') {
     netCup = m;
     if (!m.cup) netCupSeen = null;
-    // On the room page or the draw: show what is on now (the draw once a cup starts).
-    if (!game && (roomScreen.visible || cupScreen.visible)) showRoom();
+    // On the lobby page or the draw: show what is on now (the draw once the cup starts).
+    if (!game && lobby && cupScreen.visible) showLobby();
   }
   else if (m.type === 'state') {
     if (!net) return;
@@ -764,7 +806,17 @@ menu.onJoin = (code) => {
 };
 menu.onHowTo = () => quick.onHowTo();
 menu.onPractice = () => play(practiceConfig());
-menu.onCup = () => showCup();
+// The Cup card always opens the setup (a cup going on your own can be continued from there).
+menu.onCup = () => showCupSetup();
+
+/** The Cup setup: a new cup on your own or with friends, or back into the one going. */
+function showCupSetup(): void {
+  menu.hide();
+  roomScreen.hide();
+  const waiting = cupSave && !champion(cupSave.cup) ? nextMatchOf(cupSave.cup, YOU) : null;
+  const label = cupSave && !champion(cupSave.cup) ? (waiting ? roundName(cupSave.cup, waiting.round) : T.cupOtherCourts) : null;
+  cupScreen.showSetup(loadCupSetup(), { name: prefs.name, picture: portraits(characters, [prefs.character])[prefs.character] }, label);
+}
 
 /** Every character in the cup, drawn as portraits for the draw. */
 const cupPictures = () => portraits(characters, [...new Set(cupSave!.cup.entrants.flatMap((e) => e.characters))]);
@@ -801,7 +853,7 @@ function showCup(): void {
   menu.hide();
   roomScreen.hide();
   if (!cupSave) {
-    cupScreen.showSetup(loadCupSetup(), { name: prefs.name, picture: portraits(characters, [prefs.character])[prefs.character] });
+    showCupSetup();
     return;
   }
   queueCupSims();
@@ -852,6 +904,7 @@ function finishCupSims(now: boolean): void {
   }
 }
 
+cupScreen.onResume = () => showCup();
 cupScreen.onStart = (setup: CupSetup) => {
   saveCupSetup(setup);
   const seed = (Date.now() & 0x7fffffff) | 1;
@@ -902,29 +955,82 @@ cupScreen.onLeave = () => {
   showHome();
 };
 cupScreen.onBack = () => {
-  // Online the draw is the room's: Home leaves the room.
-  if (online.active) {
-    cupScreen.hide();
-    roomScreen.onBack();
-    return;
-  }
   cupScreen.hide();
+  // Online, Home leaves the lobby (your place in it goes, the cup plays on without you).
+  if (online.active) {
+    online.leave();
+    lobby = null;
+    room = null;
+    creatingLobby = null;
+  }
   showHome();
 };
 cupScreen.onRoom = () => {
   netCupSeen = netCup?.cup ?? null;
-  showRoom();
+  showLobby();
 };
 
-/** Your entrant in the room's cup, if you are in it. */
+// A cup with friends: open a lobby under a new code, with you as its host.
+cupScreen.onCreateLobby = (setup: CupSetup) => {
+  saveCupSetup(setup);
+  if (online.active) online.leave();
+  room = null;
+  lobby = null;
+  creatingLobby = setup;
+  cupScreen.setupNote(T.cupConnecting);
+  online.connect(newCode(), 'create', { ...hello(), cup: setup });
+};
+cupScreen.onLobbyEdit = (edit) => {
+  // Your own picks are remembered for next time.
+  if (edit.kind === 'name') prefs.name = cleanName(edit.name);
+  else if (edit.kind === 'character') prefs.character = edit.character;
+  savePrefs(prefs);
+  online.send({ type: 'lobbyEdit', edit });
+};
+cupScreen.onLobbyStart = () => online.send({ type: 'start' });
+cupScreen.onCopy = () => {
+  const code = lobby?.code ?? room?.code ?? '';
+  const link = `${location.origin}${location.pathname}?room=${code}`;
+  navigator.clipboard?.writeText(link).then(
+    () => cupScreen.copied(),
+    () => prompt(T.copyInvite, link),
+  );
+};
+cupScreen.onMatchReady = () => {
+  const c = netCup?.cup;
+  const me = myNetEntrant();
+  const m = c && me ? nextMatchOf(c, me) : null;
+  if (!m) return;
+  matchReadyFor = m.id;
+  online.send({ type: 'matchReady' });
+  showLobby();
+};
+
+/** The lobby page, or the cup's draw while it is on (and after, until you go back). */
+function showLobby(): void {
+  const l = lobby;
+  if (!l || !lobbyYou) return;
+  menu.hide();
+  roomScreen.hide();
+  const c = netCup?.cup;
+  if (c && (l.state === 'playing' || (champion(c) && c !== netCupSeen))) {
+    showNetCup();
+    return;
+  }
+  netCupKey = '';
+  cupScreen.showLobby(l, lobbyYou, pictures());
+}
+
+/** Your entrant in the lobby's cup (your team when it started), if you are in it. */
 function myNetEntrant(): string | null {
   const c = netCup?.cup;
-  if (!c || !room || !online.you) return null;
-  const id = entrantOfSeat(room.format, online.you);
+  const me = lobby?.people.find((p) => p.id === lobbyYou);
+  if (!c || !me) return null;
+  const id = `team:${me.team}`;
   return c.entrants.some((e) => e.id === id) ? id : null;
 }
 
-/** What the online draw's dock says: a countdown, waiting, out, watching, or the champion. */
+/** What the online draw's dock says: a countdown (with Ready), waiting, out, watching, or the champion. */
 function netCupAction(): CupAction {
   const n = netCup!;
   const c = n.cup!;
@@ -936,20 +1042,22 @@ function netCupAction(): CupAction {
   if (m) {
     const rival = entrantOf(c, m.a === me ? m.b : m.a)!;
     const seconds = n.starts[m.id];
-    if (seconds !== undefined) return { kind: 'starting', round: roundName(c, m.round), rival: rival.name, seconds };
+    if (seconds !== undefined) {
+      return { kind: 'starting', round: roundName(c, m.round), rival: rival.name, seconds, ready: n.ready[m.id] ?? [0, 0], youReady: matchReadyFor === m.id };
+    }
     return { kind: 'waiting' };
   }
   return isOut(c, me) ? { kind: 'outOnline' } : { kind: 'waiting' };
 }
 
-/** The room's cup draw, with what is being played and when your match starts. */
+/** The lobby's cup draw, with what is being played and when your match starts. */
 function showNetCup(): void {
   const n = netCup!;
   const c = n.cup!;
   menu.hide();
   // The same draw already up: just the live scores and the dock, so scrolling it is never cut short.
   const key = JSON.stringify(c.rounds.map((r) => r.map((m) => [m.a, m.b, m.winner])));
-  if (cupScreen.visible && key === netCupKey) {
+  if (cupScreen.visible && !cupScreen.lobbyShown && key === netCupKey) {
     cupScreen.updateLive(c, myNetEntrant() ?? '', new Map(Object.entries(n.live)));
     cupScreen.setAction(netCupAction());
     return;
@@ -1390,10 +1498,10 @@ renderer.setAnimationLoop(() => {
   // The room stages its line-up; otherwise the home screen's backdrop plays whenever no
   // match is on.
   stepCup(dt);
-  const lobby = !g && roomScreen.visible && !demo;
-  const shown = g ?? (lobby ? null : stepAttract(dt));
+  const lineup = !g && roomScreen.visible && !demo;
+  const shown = g ?? (lineup ? null : stepAttract(dt));
   shuttleView.root.visible = shown !== null;
-  if (lobby) {
+  if (lineup) {
     stageLobby(dt);
     if (!orbit) view.lobby(clock.elapsedTime, innerWidth <= 720 ? 'top' : 'center');
   } else if (!g && shown) {

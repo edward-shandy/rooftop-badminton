@@ -3252,33 +3252,290 @@ body.overlay .hint {
   }
 }
 
-/* Online rooms: one match or a cup, and a singles cup's open places. */
-.room-mode[hidden] {
+/* --- Cup lobby: who is in, the cup (the host's to change), teams, and you ------------ */
+
+.cup-lobby[hidden],
+.cup-setup-note[hidden] {
   display: none;
 }
 
-.room-mode .chips button[data-v='cup'].on {
-  background: #f4b183;
+.lobby-side {
+  gap: 12px;
+}
+
+.lobby-code {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 18px;
+  border: 3px dashed rgba(110, 63, 38, 0.45);
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.lobby-code small {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.lobby-code b {
+  font-size: 40px;
+  letter-spacing: 6px;
+  line-height: 1;
+}
+
+.lobby-count {
+  margin: 4px 0 0;
+  font-size: 13px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.lobby-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lobby-list li {
+  display: grid;
+  grid-template-columns: 38px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 14px;
+  background: rgba(110, 63, 38, 0.08);
+}
+
+.lobby-list li.you {
+  background: #fff0bd;
+  box-shadow: inset 0 0 0 2px #e0b04a;
+}
+
+.lobby-list img,
+.lobby-team img {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 2px solid var(--brown);
+  background: #f6e3c4;
+}
+
+.lobby-list b {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lobby-list small {
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.lobby-list em {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(110, 63, 38, 0.12);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lobby-list em.ready {
+  background: #9fd3c7;
+}
+
+.lobby-list em.host {
+  background: #ffd45a;
+}
+
+.lobby-hostnote {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(110, 63, 38, 0.08);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cup-choice:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.cup-choice:disabled:not(.on) {
+  opacity: 0.45;
+}
+
+.cup-choice:disabled:hover,
+.cup-choice:disabled:active {
+  transform: none;
+  box-shadow: 0 3px 0 var(--brown);
+}
+
+.lobby-teams {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lobby-team {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 3px solid var(--brown);
+  border-radius: 14px;
+  background: #f1dcbc;
+}
+
+.lobby-team.yours {
+  background: #fff0bd;
+}
+
+.lobby-team span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.lobby-team span.cpu {
+  font-weight: 600;
+  opacity: 0.65;
+}
+
+.lobby-team img {
+  width: 30px;
+  height: 30px;
+}
+
+.lobby-you {
+  gap: 10px;
+}
+
+.lobby-name {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.lobby-name input {
+  padding: 8px 12px;
+  border: 3px solid var(--brown);
+  border-radius: 12px;
+  background: #fffaf0;
+  font: 700 16px 'Fredoka', system-ui, sans-serif;
   color: var(--brown);
 }
 
-.room-settings[hidden] {
+.lobby-picker {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+  align-content: start;
+  gap: 6px;
+}
+
+.lobby-person {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 4px 2px;
+  border: 3px solid transparent;
+  border-radius: 12px;
+  background: rgba(110, 63, 38, 0.08);
+  font: 700 10px 'Fredoka', system-ui, sans-serif;
+  color: var(--brown);
+  cursor: pointer;
+}
+
+.lobby-person img {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+
+.lobby-person.on {
+  border-color: var(--brown);
+  background: #ffd45a;
+}
+
+.lobby-person:disabled {
+  cursor: not-allowed;
+  opacity: 0.3;
+}
+
+.cup-setup-note {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cup-go:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cup-readyline {
+  color: #2f7d74;
+}
+
+@media (max-width: 720px) {
+  .cup-hero.lobby-side {
+    display: flex;
+    flex-direction: column;
+  }
+  .lobby-code b {
+    font-size: 30px;
+  }
+  .lobby-picker {
+    max-height: 260px;
+  }
+}
+
+@media (max-height: 500px) and (min-width: 600px) {
+  .cup-lobby {
+    grid-template-columns: 190px minmax(0, 1fr) 220px;
+  }
+  .cup-lobby .lobby-side {
+    display: flex;
+  }
+  .lobby-code b {
+    font-size: 26px;
+  }
+}
+
+.cup-resume {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 3px solid var(--brown);
+  background: #ffd45a;
+}
+
+.cup-resume[hidden] {
   display: none;
 }
 
-.seat.open {
-  border: 2px dashed rgba(110, 63, 38, 0.35);
-  background: transparent;
+.cup-resume small {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
 }
 
-.seat-empty {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
-  border: 2px dashed rgba(110, 63, 38, 0.35);
-  font-size: 22px;
-  opacity: 0.5;
+.cup-resume b {
+  font-size: 18px;
 }

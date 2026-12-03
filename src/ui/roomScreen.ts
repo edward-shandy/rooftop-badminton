@@ -44,7 +44,6 @@ export class RoomScreen {
           <div class="room-heading">
             <h2 class="room-title"></h2>
             ${chips('format', [['singles', T.singles], ['doubles', T.doubles]])}
-            <div class="room-mode" hidden>${chips('mode', [['match', T.oneMatch], ['cup', `🏆 ${T.cup}`]])}</div>
           </div>
           <div class="room-share">
             <span class="room-code" title="${T.roomNote}">${T.room} <b></b></span>
@@ -53,23 +52,16 @@ export class RoomScreen {
         </header>
         <div class="room-panels">
           <section class="room-side near">
-            <h3 class="room-near-title">${T.yourTeam}</h3>
+            <h3>${T.yourTeam}</h3>
             <div class="seats"></div>
             <label class="room-name"><span>${T.yourName}</span><input type="text" maxlength="12" autocomplete="nickname" spellcheck="false" placeholder="${T.namePlaceholder}" /></label>
           </section>
           <section class="room-side far">
-            <h3 class="room-far-title">${T.rivals}</h3>
+            <h3>${T.rivals}</h3>
             <div class="seats"></div>
-            <div class="room-settings match-settings">
+            <div class="room-settings">
               <div class="menu-row"><span>${T.pointsPerGame}</span>${chips('points', [['11', '11'], ['21', '21']])}</div>
               <div class="menu-row"><span>${T.games}</span>${chips('bestOf', [['1', T.oneGame], ['3', T.bestOf3]])}</div>
-            </div>
-            <div class="room-settings cup-settings" hidden>
-              <div class="menu-row"><span class="cup-count-label">${T.cupPlayers}</span>
-                <div class="cup-stepper"><button type="button" data-cupstep="-1" aria-label="${T.fewer}">−</button><b class="cup-count"></b><button type="button" data-cupstep="1" aria-label="${T.more}">+</button></div>
-              </div>
-              <div class="menu-row"><span>${T.cupLength}</span>${chips('cupLength', [['11x1', T.cupQuick], ['21x1', T.cupOneGame], ['21x3', T.cupFull]])}</div>
-              <div class="menu-row"><span>${T.cupRivals}</span>${chips('cupRivals', [['mixed', T.cupMixed], ['easy', T.level.easy], ['normal', T.level.normal], ['hard', T.level.hard]])}</div>
             </div>
           </section>
           <section class="room-dock">
@@ -118,15 +110,7 @@ export class RoomScreen {
         if (key === 'format') this.onEdit({ kind: 'format', format: v as Format });
         if (key === 'points') this.onEdit({ kind: 'points', points: Number(v) as 11 | 21 });
         if (key === 'bestOf') this.onEdit({ kind: 'bestOf', bestOf: Number(v) as 1 | 3 });
-        if (key === 'mode') this.onEdit({ kind: 'mode', mode: v as 'match' | 'cup' });
-        if (key === 'cupRivals') this.onEdit({ kind: 'cupRivals', rivals: v as 'mixed' | Level });
-        if (key === 'cupLength') {
-          const [points, bestOf] = v.split('x').map(Number);
-          this.onEdit({ kind: 'cupLength', pointsToWin: points as 11 | 21, bestOf: bestOf as 1 | 3 });
-        }
       }
-      const step = el.closest<HTMLElement>('[data-cupstep]');
-      if (step && this.room?.cup) this.onEdit({ kind: 'cupEntrants', entrants: this.room.cup.entrants + Number(step.dataset.cupstep) });
       // Keep Space a shot key: buttons give up focus once used.
       if (button && !button.closest('.room-name')) button.blur();
     });
@@ -186,27 +170,10 @@ export class RoomScreen {
       });
     }
     this.el.classList.toggle('doubles', room.format === 'doubles');
-    const cup = room.mode === 'cup';
-    const singlesCup = cup && room.format === 'singles';
-    this.title.textContent = cup ? `${T.cup} · ${room.format === 'doubles' ? T.doubles : T.singles}` : room.format === 'doubles' ? `${T.doubles} 2v2` : `${T.singles} 1v1`;
+    this.title.textContent = room.format === 'doubles' ? `${T.doubles} 2v2` : `${T.singles} 1v1`;
     this.code.textContent = room.code;
     const mine = room.seats.find((s) => s.id === you) ?? room.seats[0];
     const online = this.status === 'online';
-    // One match or a cup: online only (a cup on your own is on the home screen).
-    this.el.querySelector<HTMLElement>('.room-mode')!.hidden = !online;
-    this.el.querySelector<HTMLElement>('.match-settings')!.hidden = cup;
-    this.el.querySelector<HTMLElement>('.cup-settings')!.hidden = !cup;
-    // A singles cup's seats are four places in the draw, not two teams.
-    this.el.querySelector('.room-near-title')!.textContent = singlesCup ? T.cupPlayers : cup ? T.yourTeam : T.yourTeam;
-    this.el.querySelector('.room-far-title')!.textContent = singlesCup ? '' : cup ? T.otherTeam : T.rivals;
-    if (room.cup) {
-      const max = room.format === 'doubles' ? 12 : 16;
-      const people = room.format === 'doubles' ? new Set(room.seats.filter((s) => s.human).map((s) => s.side)).size : room.seats.filter((s) => s.human).length;
-      this.el.querySelector('.cup-count')!.textContent = String(Math.max(room.cup.entrants, people, 2));
-      this.el.querySelector('.cup-count-label')!.textContent = room.format === 'doubles' ? T.cupTeams : T.cupPlayers;
-      this.el.querySelector<HTMLButtonElement>('[data-cupstep="-1"]')!.disabled = room.cup.entrants <= Math.max(2, people);
-      this.el.querySelector<HTMLButtonElement>('[data-cupstep="1"]')!.disabled = room.cup.entrants >= max;
-    }
     // Your team on the left: the near side, or the far side for its players online.
     const order = mine.side === 'near' ? (['near', 'far'] as const) : (['far', 'near'] as const);
     order.forEach((side, i) => {
@@ -218,17 +185,13 @@ export class RoomScreen {
           let tag: string;
           if (me) tag = `<span class="seat-tag you">${T.youTag}</span>`;
           else if (s.human) tag = `<span class="seat-tag">${T.playerTag}</span>`;
-          else if (singlesCup) {
-            // An empty place in a singles cup: nobody plays it, the computer entrants are extra.
-            tag = online && !room.playing ? `<button type="button" class="seat-sit" data-sit="${s.id}">${T.sitHere}</button>` : '';
-          } else {
+          else {
             tag = `<div class="seat-levels" role="radiogroup">${LEVELS.map(
               (l) =>
                 `<button type="button" data-seat="${s.id}" data-level="${l}" class="${s.level === l ? 'on' : ''}" aria-pressed="${s.level === l}">${T.level[l]}</button>`,
             ).join('')}</div>`;
             if (online && !room.playing) tag += `<button type="button" class="seat-sit" data-sit="${s.id}">${T.sitHere}</button>`;
           }
-          if (singlesCup && !s.human) return `<div class="seat open"><span class="seat-empty">+</span><div class="seat-info"><b>${T.openPlace}</b>${tag}</div></div>`;
           const name = s.human ? escapeHtml(s.name) || T.namePlaceholder : `${escapeHtml(s.name)} <small>${T.cpuTag}</small>`;
           return `<div class="seat${me ? ' mine' : s.human ? ' friend' : ''}"><img alt="" src="${this.pictures[s.character] ?? ''}" /><div class="seat-info"><b>${name}</b>${tag}</div></div>`;
         })
@@ -243,22 +206,14 @@ export class RoomScreen {
         ? T.roomConnecting
         : this.status === 'offline'
           ? T.roomOffline
-          : people > 1 || cup
-            ? cup
-              ? T.startAllCup
-              : T.startAll
+          : people > 1
+            ? T.startAll
             : T.roomNote;
     const on = (key: string, v: string) =>
       this.el.querySelectorAll<HTMLElement>(`.chips[data-key="${key}"] button`).forEach((b) => b.classList.toggle('on', b.dataset.v === v));
     on('format', room.format);
     on('points', String(room.pointsToWin));
     on('bestOf', String(room.bestOf));
-    on('mode', room.mode ?? 'match');
-    if (room.cup) {
-      on('cupLength', `${room.cup.match.pointsToWin}x${room.cup.match.bestOf}`);
-      on('cupRivals', room.cup.rivals);
-    }
-    this.startBtn.innerHTML = `${cup ? T.startCup : T.start} <kbd>Enter</kbd>`;
     this.people.querySelectorAll<HTMLButtonElement>('[data-person]').forEach((b) => {
       const id = b.dataset.person;
       const picked = id === mine.character;

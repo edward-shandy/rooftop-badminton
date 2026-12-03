@@ -7,7 +7,8 @@
 // the same simulation a little ahead of the server, its own player straight from the
 // keys, and lines up with the server's state whenever one arrives (src/net/predict.ts).
 
-import type { Cup, LiveScore } from '../game/cup';
+import type { Cup, CupSetup, LiveScore } from '../game/cup';
+import type { Lobby, LobbyEdit } from '../game/lobby';
 import type { GameConfig, GameEvent, GameSnap, SeatId } from '../game/game';
 import type { Room, RoomEdit } from '../game/room';
 import type { Button } from '../game/shots';
@@ -35,11 +36,17 @@ export interface WireMove {
 }
 
 export type ClientMessage =
-  /** First thing after the socket opens: who you are, and the settings for a new room. */
-  | { type: 'hello'; name: string; character: string; format?: 'singles' | 'doubles'; level?: string; points?: number; bestOf?: number }
+  /**
+   * First thing after the socket opens: who you are, and the settings for a new room, or
+   * with `cup` for a new cup lobby.
+   */
+  | { type: 'hello'; name: string; character: string; format?: 'singles' | 'doubles'; level?: string; points?: number; bestOf?: number; cup?: CupSetup }
   | { type: 'edit'; edit: RoomEdit }
-  /** Starts a match for everyone in the room. */
+  | { type: 'lobbyEdit'; edit: LobbyEdit }
+  /** Starts a match for everyone in the room, or (the host) the lobby's cup. */
   | { type: 'start' }
+  /** Ready for your next cup match: it starts as soon as everyone in it is. */
+  | { type: 'matchReady' }
   | { type: 'input'; inputs: WireInput[] }
   /** Leaves the match (the computer takes your seat until it ends) and goes back to the room. */
   | { type: 'leave' }
@@ -49,6 +56,8 @@ export type ClientMessage =
 
 export type ServerMessage =
   | { type: 'room'; room: Room; you: SeatId }
+  /** A cup lobby, and which person in it you are. */
+  | { type: 'lobby'; lobby: Lobby; you: string }
   /** No such room (nobody is in it). */
   | { type: 'missing' }
   | { type: 'full' }
@@ -92,7 +101,14 @@ export type ServerMessage =
    * The room's cup: the draw, the scores of matches being played, and the seconds until
    * each match with people in it starts. Null when the cup is gone.
    */
-  | { type: 'cup'; cup: Cup | null; live: Record<string, LiveScore>; starts: Record<string, number> }
+  | {
+      type: 'cup';
+      cup: Cup | null;
+      live: Record<string, LiveScore>;
+      starts: Record<string, number>;
+      /** For each match counting down: how many of its people are ready, of how many. */
+      ready: Record<string, [number, number]>;
+    }
   | { type: 'pong'; t: number };
 
 export interface TickEvent {

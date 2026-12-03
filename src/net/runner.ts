@@ -7,12 +7,10 @@
 
 import {
   champion,
-  createCup,
   entrantOf,
   MatchSim,
   playable,
   recordResult,
-  roomEntrants,
   type Cup,
   type CupMatch,
   type Entrant,
@@ -40,6 +38,9 @@ const LIVE_EVERY_MS = 500;
 /** Who sits where in the room: cid by room seat. */
 export type Owners = Partial<Record<SeatId, string>>;
 
+/** The people of each cup entrant, by place (slot); null for a place the computer plays. */
+export type CupMembers = Record<string, ({ cid: string; name: string } | null)[]>;
+
 export interface Running {
   /** The cup match id, or 'match' for the room's one match. */
   id: string;
@@ -58,6 +59,12 @@ export class Runner {
   cup: Cup | null = null;
   private sims: MatchSim[] = [];
   private readonly startsAt = new Map<string, number>();
+  /** Who is ready for each match counting down. */
+  private readonly readyFor = new Map<string, Set<string>>();
+  /** Who plays each place of each cup entrant with people in it. */
+  private members: CupMembers = {};
+  /** A cup was started here (a finished one put back to look at was not). */
+  private cupOn = false;
   private seed = 1;
   private liveAt = 0;
   /** Set when something changed that the room (playing or not) should show. */
@@ -67,12 +74,12 @@ export class Runner {
 
   /** Something to run: the object must keep ticking. */
   get busy(): boolean {
-    return this.running.size > 0 || this.sims.length > 0 || this.startsAt.size > 0 || (this.cup !== null && !champion(this.cup) && playable(this.cup).length > 0);
+    return this.running.size > 0 || this.sims.length > 0 || this.startsAt.size > 0 || (this.cupOn && this.cup !== null && !champion(this.cup) && playable(this.cup).length > 0);
   }
 
-  /** Whether a match or a cup is on (the room waits). */
+  /** Whether a match or a cup is on (the room waits). Only a cup started here counts. */
   get playing(): boolean {
-    return this.running.size > 0 || (this.cup !== null && !champion(this.cup));
+    return this.running.size > 0 || (this.cupOn && this.cup !== null && !champion(this.cup));
   }
 
   /** The room's one match, everyone seated playing. */
@@ -92,16 +99,41 @@ export class Runner {
     this.begin('match', config, players, cast, names, now);
   }
 
-  /** A cup for the room: its people in the draw, the computer filling the rest. */
-  startCup(room: Room, owners: Owners, now: number, seed = (now & 0x7fffffff) | 1): void {
-    if (this.playing || !room.cup) return;
+  /**
+   * A cup, its draw already made; `members` says who plays each place of each entrant with
+   * people in it (null for a place the computer plays).
+   */
+  startCup(cup: Cup, members: CupMembers, now: number, seed = (now & 0x7fffffff) | 1): void {
+    if (this.playing) return;
     this.seed = seed;
-    this.cup = createCup(roomEntrants(room, seed), room.format, room.cup.match, seed);
+    this.cup = cup;
+    this.cupOn = true;
+    this.members = members;
     this.sims = [];
     this.startsAt.clear();
+    this.readyFor.clear();
     this.roomChanged = true;
-    this.update(room, owners, now);
+    this.update(now);
     this.broadcastCup(now);
+  }
+
+  /**
+   * A person is ready for their next cup match: once everyone in it is, it starts without
+   * waiting for the rest of the countdown.
+   */
+  matchReady(cid: string, now: number): void {
+    const cup = this.cup;
+    if (!cup) return;
+    for (const id of this.startsAt.keys()) {
+      const m = cup.rounds.flat().find((x) => x.id === id)!;
+      const people = this.peopleIn(cup, m);
+      if (!people.includes(cid)) continue;
+      const ready = this.readyFor.get(id) ?? new Set<string>();
+      ready.add(cid);
+      this.readyFor.set(id, ready);
+      if (people.every((p) => ready.has(p))) this.startsAt.set(id, now);
+      this.broadcastCup(now);
+    }
   }
 
   /** Inputs from a person, for the match they are in. */
@@ -112,13 +144,23 @@ export class Runner {
     }
   }
 
-  /** A person quit their match (or is gone for good): the computer plays on for them. */
+  /** A person quit their match: the computer plays on for them in it. */
   leave(cid: string): void {
     for (const r of this.running.values()) {
       const seat = r.players.get(cid);
       if (!seat) continue;
       r.players.delete(cid);
       r.host.setHuman(seat, false);
+    }
+  }
+
+  /** A person is gone for good: the computer plays their place for the rest of the cup too. */
+  gone(cid: string): void {
+    this.leave(cid);
+    for (const list of Object.values(this.members)) {
+      list.forEach((m, i) => {
+        if (m?.cid === cid) list[i] = null;
+      });
     }
   }
 
@@ -137,12 +179,14 @@ export class Runner {
     this.sims = [];
     this.startsAt.clear();
     this.cup = null;
+    this.cupOn = false;
+    this.members = {};
   }
 
   /** One server tick: matches move on, results go into the draw, new matches start. */
-  tick(room: Room | null, owners: Owners, now: number): void {
+  tick(now: number): void {
     for (const r of [...this.running.values()]) this.stepRunning(r, now);
-    if (this.cup && room) this.update(room, owners, now);
+    if (this.cup) this.update(now);
     if (this.cup && now - this.liveAt >= LIVE_EVERY_MS && (this.running.size || this.sims.length || this.startsAt.size)) this.broadcastCup(now);
   }
 
@@ -161,7 +205,11 @@ export class Runner {
       }
       if (h.over) {
         r.endedAt = now;
-        if (this.cup) this.recordCup(r);
+        if (this.cup) {
+          this.recordCup(r);
+          // Everyone sees the result at once (the final's too, with no other match left to carry it).
+          this.broadcastCup(now);
+        }
       }
       return;
     }
@@ -183,13 +231,13 @@ export class Runner {
   }
 
   /** Starts what is due in the cup: simulations, countdowns, and matches whose countdown ran out. */
-  private update(room: Room, owners: Owners, now: number): void {
+  private update(now: number): void {
     const cup = this.cup!;
     let changed = false;
     // Computer matches, a slice per tick between them.
     for (const m of playable(cup)) {
       if (this.running.has(m.id) || this.sims.some((s) => s.matchId === m.id) || this.startsAt.has(m.id)) continue;
-      if (this.peopleIn(cup, m, owners).length) this.startsAt.set(m.id, now + CUP_COUNTDOWN * 1000);
+      if (this.peopleIn(cup, m).length) this.startsAt.set(m.id, now + CUP_COUNTDOWN * 1000);
       else this.sims.push(new MatchSim(cup, m.id, this.seed++));
       changed = true;
     }
@@ -206,8 +254,9 @@ export class Runner {
     for (const [id, at] of this.startsAt) {
       if (now < at) continue;
       this.startsAt.delete(id);
+      this.readyFor.delete(id);
       const m = cup.rounds.flat().find((x) => x.id === id)!;
-      this.beginCupMatch(room, owners, m, now);
+      this.beginCupMatch(m, now);
       changed = true;
     }
     if (changed) {
@@ -216,36 +265,26 @@ export class Runner {
     }
   }
 
-  /**
-   * The people of an entrant and the seat each plays when the entrant is on `side`: a
-   * singles entrant is one room seat, a doubles team the two seats of a room side.
-   */
-  private seatsOf(e: Entrant, side: 'near' | 'far', owners: Owners): [string, SeatId][] {
+  /** The people of an entrant and the seat each plays when the entrant is on `side`. */
+  private seatsOf(e: Entrant, side: 'near' | 'far'): [string, SeatId][] {
     const out: [string, SeatId][] = [];
-    if (e.id.startsWith('seat:')) {
-      const cid = owners[e.id.slice(5) as SeatId];
-      if (cid) out.push([cid, seatOf(side, 0)]);
-    } else if (e.id.startsWith('team:')) {
-      const roomSide = e.id.slice(5) as 'near' | 'far';
-      for (const slot of [0, 1]) {
-        const cid = owners[seatOf(roomSide, slot)];
-        if (cid) out.push([cid, seatOf(side, slot)]);
-      }
-    }
+    (this.members[e.id] ?? []).forEach((m, slot) => {
+      if (m) out.push([m.cid, seatOf(side, slot)]);
+    });
     return out;
   }
 
-  private peopleIn(cup: Cup, m: CupMatch, owners: Owners): string[] {
+  private peopleIn(cup: Cup, m: CupMatch): string[] {
     const a = entrantOf(cup, m.a)!;
     const b = entrantOf(cup, m.b)!;
-    return [...this.seatsOf(a, 'near', owners), ...this.seatsOf(b, 'far', owners)].map(([cid]) => cid);
+    return [...this.seatsOf(a, 'near'), ...this.seatsOf(b, 'far')].map(([cid]) => cid);
   }
 
-  private beginCupMatch(room: Room, owners: Owners, m: CupMatch, now: number): void {
+  private beginCupMatch(m: CupMatch, now: number): void {
     const cup = this.cup!;
     const a = entrantOf(cup, m.a)!;
     const b = entrantOf(cup, m.b)!;
-    const players = new Map<string, SeatId>([...this.seatsOf(a, 'near', owners), ...this.seatsOf(b, 'far', owners)]);
+    const players = new Map<string, SeatId>([...this.seatsOf(a, 'near'), ...this.seatsOf(b, 'far')]);
     const cast = {} as Record<SeatId, string>;
     const names: Partial<Record<SeatId, string>> = {};
     const nameOf = (id: string) => PEOPLE.find((p) => p.id === id)?.name ?? id;
@@ -255,9 +294,7 @@ export class Runner {
       const character = e.characters[slot] ?? e.characters[0];
       cast[seat] = character;
       // A person's own name; the computer's is its character's.
-      const roomSeat = e.id.startsWith('seat:') ? (e.id.slice(5) as SeatId) : e.id.startsWith('team:') ? seatOf(e.id.slice(5) as 'near' | 'far', slot) : null;
-      const s = roomSeat ? room.seats.find((x) => x.id === roomSeat) : null;
-      names[seat] = s?.human && (e.id.startsWith('team:') || slot === 0) ? s.name : nameOf(character);
+      names[seat] = this.members[e.id]?.[slot]?.name || nameOf(character);
     }
     const config: GameConfig = {
       mode: 'match',
@@ -288,8 +325,13 @@ export class Runner {
     for (const r of this.running.values()) if (r.id !== 'match' && r.endedAt === null) live[r.id] = r.host.score;
     for (const sim of this.sims) live[sim.matchId] = sim.score;
     const starts: Record<string, number> = {};
-    for (const [id, at] of this.startsAt) starts[id] = Math.max(0, Math.ceil((at - now) / 1000));
-    return { type: 'cup', cup: this.cup, live, starts };
+    const ready: Record<string, [number, number]> = {};
+    for (const [id, at] of this.startsAt) {
+      starts[id] = Math.max(0, Math.ceil((at - now) / 1000));
+      const m = this.cup!.rounds.flat().find((x) => x.id === id)!;
+      ready[id] = [this.readyFor.get(id)?.size ?? 0, this.peopleIn(this.cup!, m).length];
+    }
+    return { type: 'cup', cup: this.cup, live, starts, ready };
   }
 
   private broadcastCup(now: number): void {
