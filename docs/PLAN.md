@@ -331,12 +331,13 @@ Main sendirian tetap **tanpa lag**: kalau hanya ada satu manusia di room, match 
 - Seberapa agresif AI partner (sering mengambil kok di tengah, atau lebih banyak memberi ke kamu)?
 - Perlu chat cepat/emote di room? (Voice chat seperti Chef Intern bisa menyusul.)
 
-## 11d. Fase 3 – Cup / turnamen (rencana, menunggu persetujuan)
+## 11d. Fase 3 – Cup / turnamen (disetujui 2026-12-03; C1 selesai)
 
 Permintaan user (2026-12-02): sistem **Cup** yang bisa dimainkan **melawan AI** maupun **online**, dengan bagan **standar internasional**.
 
 ### Format bagan (mengikuti BWF)
-- **Sistem gugur (knockout)** seperti turnamen BWF World Tour: 8 peserta (QF → SF → Final) atau 16 peserta (R16 → QF → SF → Final). Kalah sekali langsung keluar.
+- **Sistem gugur (knockout)** seperti turnamen BWF World Tour. Kalah sekali langsung keluar.
+- **Jumlah peserta bebas 2–16 (seperti cup di PES, permintaan user):** bagan dibulatkan ke 2/4/8/16 garis dan sisanya bye. Contoh: 3 peserta → bagan 4, unggulan 1 bye langsung ke final dan dua lainnya main semifinal; 11 peserta → bagan 16 dengan 5 bye.
 - **Unggulan (seeding) dengan aturan penempatan BWF:**
   - Unggulan 1 di paling atas bagan, unggulan 2 di paling bawah.
   - Unggulan 3–4 diundi ke dua perempat sisanya.
@@ -373,17 +374,17 @@ Permintaan user (2026-12-02): sistem **Cup** yang bisa dimainkan **melawan AI** 
 - Bagan dan hasil disimpan di storage DO, jadi cup tetap jalan walau ada yang reload.
 
 ### Tahapan (masing-masing bisa dimainkan dan di-merge sendiri)
-- **C1 – Model cup murni (±2–3 hari):** `src/game/cup.ts` berisi pembuatan bagan + unggulan + bye sesuai BWF, maju babak, nama babak, dan simulasi cepat AI vs AI. Semua dites (penempatan unggulan, bye, unggulan 1–2 hanya bisa bertemu di final, hasil simulasi sesuai level).
+- **C1 – Model cup murni (±2–3 hari) — *selesai 2026-12-03, lihat log*:** `src/game/cup.ts` berisi pembuatan bagan + unggulan + bye sesuai BWF, maju babak, nama babak, dan simulasi cepat AI vs AI. Semua dites (penempatan unggulan, bye, unggulan 1–2 hanya bisa bertemu di final, hasil simulasi sesuai level).
 - **C2 – Halaman bagan & alur cup offline (±3–4 hari):** menu Cup, halaman bagan (laptop dan HP), match cup, animasi hasil, trofi/selebrasi juara, simpan dan lanjutkan progres.
 - **C3 – Cup online (±5–7 hari):** bagan di server, beberapa match bersamaan per room, bagan live untuk yang menunggu, aturan putus koneksi dan reload, pesan dan uji kasus salah.
 - **C4 – Uji & polish (±2 hari):** uji dengan beberapa tab dan simulasi lag, performa di HP, teks, dan suara (fanfare final).
 
 **Total ±2–2,5 minggu.** C1–C2 sudah bisa dimainkan sendiri sebelum versi online jadi.
 
-### Keputusan yang perlu dari user
-1. **Format:** sistem gugur 8/16 dengan unggulan BWF saja dulu (usulan), atau langsung dengan opsi fase grup?
-2. **Match AI vs AI:** cukup hasil simulasi cepat (usulan), atau ingin bisa ditonton?
-3. **Cup online:** match berjalan bersamaan dan yang menunggu melihat bagan live (usulan), atau match dimainkan bergantian dan semua orang menonton match yang sedang berjalan?
+**Catatan untuk C2:** simulasi match penuh (best of 3 × 21) butuh ±0,14 detik (singles) / ±0,24 detik (ganda) di laptop, jadi satu babak R16 ganda ±1,7 detik dan lebih lama di HP. Simulasi di browser harus dicicil per frame (atau di Web Worker), misalnya saat kamu bermain atau dengan animasi "match lain sedang berjalan", supaya layar tidak macet.
+
+### Keputusan user (2026-12-03)
+Ikut semua usulan: sistem gugur dengan unggulan BWF dulu (fase grup menyusul), match AI vs AI cukup hasil simulasi cepat, dan cup online dengan match bersamaan + bagan live. Tambahan: jumlah peserta bebas mulai dari 2, tidak harus 8/16.
 
 ## 12. Log keputusan
 
@@ -413,6 +414,7 @@ Permintaan user (2026-12-02): sistem **Cup** yang bisa dimainkan **melawan AI** 
 | 2026-11-28 | **M4:** baju sporty dibuat dengan mengecat ulang atlas skin Kenney per area (baju polos tanpa motif, celana dengan lipatan dipertahankan, sarung tangan jadi tangan, aksen sepatu, warna kulit dan rambut) lewat `blender/build_skins.py` (numpy di Blender). Spesifikasi outfit di `shared/characters.json`. Topi baseball dibuat di kode dan ditempel ke tulang kepala |
 | 2026-11-28 | Penonton: 13 orang dari model yang sama dengan 8 outfit dan warna topi berbeda (dua dari tiga pakai topi): duduk di bangku, kursi payung dan kursi wasit (pose duduk diatur di tulang kaki, karena pack tidak punya animasi duduk), atau berdiri dekat dinding. Bersorak saat poin (lebih heboh untuk poin pemain dan akhir game), yang berdiri ikut melompat |
 | 2026-11-28 | Selebrasi pemain: angkat raket saat menang poin; di akhir match pemenang melompat dengan dua tangan terangkat, yang kalah menunduk. Papan skor flip memakai kartu `CanvasTexture` di atas panel papan yang di-bake, membalik saat angka berubah (mode latihan: rally dan rekor) |
+| 2026-12-03 | **C1 – Model cup selesai** (`src/game/cup.ts`, 11 test). Peserta 2–16 dalam satu daftar (orang atau AI, singles 1 karakter, ganda 2 karakter). Bagan = pangkat dua berikutnya (2/4/8/16), slot kosong = bye. **Unggulan:** 2 untuk bagan ≤ 8, seperempat garis untuk bagan 16 (4 unggulan), diurutkan dari kekuatan (AI Hard > Normal > Easy, orang dihitung Normal kecuali diatur; seri diundi). **Penempatan** mengikuti pola BWF/ITF: unggulan 1 garis teratas, 2 garis terbawah, 3–4 diundi ke tepi luar perempat lain (bagan 16: garis 5 dan 12), 5–8 ke tepi dalam perdelapan lain (garis 4, 8, 9, 13), jadi 1 dan 2 hanya bisa bertemu di final dan 1–4 tidak sebelum semifinal (dites). **Bye** diberikan berurutan ke unggulan lalu ke peserta tak-unggulan terkuat, menyebar di bagan, tidak pernah bye vs bye. Nama babak dihitung mundur dari Final (Semi-final, Quarter-final, Round of 16). Hasil hanya diterima dari salah satu dari dua peserta match yang belum selesai. **Match AI vs AI** dimainkan dengan simulasi game yang sama tanpa render (Hard menang atas Easy ≥ 5 dari 6); simulasi maju satu babak sekali jalan dan berhenti di match yang ada orangnya, atau sampai juara kalau kamu sudah gugur. Bagan berupa JSON biasa, jadi bisa disimpan di browser atau dikirim server |
 | 2026-12-02 | **Papan skor pakai avatar (masukan user):** nama "You"/"CPU" di papan skor atas diganti potret karakter tiap sisi. Ganda menampilkan dua wajah bertumpuk, wajahmu bercincin kuning dan di depan, dan tim kamu selalu di kiri (online juga untuk tim seberang). Level CPU tampil sebagai label kecil di bawah wajah lawan dan disembunyikan kalau lawannya orang. Nama lengkap ada di tooltip/aria-label. **Perbaikan server:** kunjungan biasa (bukan WebSocket) ke `/ws/KODE` dijawab 400 langsung oleh Worker; dulu diteruskan ke room yang menjawab 426, dan edge Cloudflare mengubahnya jadi error 500 (1101) |
 | 2026-12-01 | **D5 – uji bersama & polish (lokal).** Diuji dengan 2–3 tab, simulasi ping (`?lag=200`, ±200 ms dengan jitter) dan bot yang benar-benar memukul: semua pukulan sendiri yang diprediksi browser cocok dengan server di tick yang sama; input terlambat hampir nol (1 di awal match); koreksi besar hanya muncul saat AI memukul (browser tidak bisa menebak kapan AI menekan tombol) dan dihaluskan. Di ganda, AI partner kadang lebih dulu memukul kok yang sama: itu keputusan server, bukan bug. Diuji juga: tab teman ditutup di tengah match → kursi menunggu 10 detik lalu AI main (bergerak ±15 m dalam 10 detik), reload langsung kembali ke room/match, room tetap ada saat server dev restart, tampilan HP portrait/landscape. **Perbaikan dari uji:** (1) pemain yang giliran servis tapi diam (AFK / tab di belakang) membuat match macet untuk semua → online servis otomatis (high) setelah **8 detik**, dengan hitung mundur 3 detik terakhir di petunjuk servis; ini bagian simulasi, jadi server dan browser tetap sama; (2) pukulan/miss sendiri yang tidak diprediksi browser tapi terjadi di server sekarang tetap tampil (dulu dibuang); (3) server restart di tengah match → browser kembali ke room, tidak terjebak di match lama; (4) label lawan di skor jadi "Rivals" (nama lengkap di tooltip; dulu "Edward & Bruno" terlalu panjang di HP) dan diperbarui saat orang keluar; (5) tab di background tidak menumpuk suara pukulan. **Teks lingkaran timing (masukan user):** lingkaran tidak lagi menyuruh tombol tertentu (F dan Space sama-sama mengenai di titik itu); tanpa teks, kecuali **"Smash!"** saat kok cukup tinggi untuk smash. Kartu tutorial disesuaikan. Belum: uji di HP asli dan di deploy Cloudflare |
 | 2026-12-01 | **Lingkaran timing di semua match (masukan user):** lingkaran dari tutorial (menutup ke titik pukul, warna = kualitas, menampilkan tombol yang cocok) sekarang juga aktif saat main biasa: practice, match offline, dan online. Online tiap pemain melihat lingkarannya sendiri untuk pemainnya sendiri, termasuk tim seberang (posisinya ikut diputar 180°). Bisa dimatikan lewat switch **Timing ring** di hamburger menu (default menyala, disimpan di browser). Tidak tampil saat pause, di demo, atau setelah match selesai; tutorial tetap selalu menampilkannya |
