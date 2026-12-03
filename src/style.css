@@ -2293,6 +2293,14 @@ body.overlay .hint {
   display: none;
 }
 
+/* The HUD layer lets clicks through to the game; the Cup's panels take them. */
+.cup-top,
+.cup-card,
+.cup-draw,
+.cup-dock {
+  pointer-events: auto;
+}
+
 .cup-top,
 .cup-card,
 .cup-dock {

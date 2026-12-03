@@ -946,9 +946,18 @@ function showNetCup(): void {
   const n = netCup!;
   const c = n.cup!;
   menu.hide();
+  // The same draw already up: just the live scores and the dock, so scrolling it is never cut short.
+  const key = JSON.stringify(c.rounds.map((r) => r.map((m) => [m.a, m.b, m.winner])));
+  if (cupScreen.visible && key === netCupKey) {
+    cupScreen.updateLive(c, myNetEntrant() ?? '', new Map(Object.entries(n.live)));
+    cupScreen.setAction(netCupAction());
+    return;
+  }
+  netCupKey = key;
   const pics = portraits(characters, [...new Set(c.entrants.flatMap((e) => e.characters))]);
   cupScreen.showDraw(c, myNetEntrant() ?? '', pics, new Map(Object.entries(n.live)), netCupAction(), true);
 }
+let netCupKey = '';
 
 /** Your cup match ended: its result goes into the draw. */
 function recordCupMatch(g: Game): void {

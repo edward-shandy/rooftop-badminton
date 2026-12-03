@@ -53,7 +53,7 @@ export class CupScreen {
           <span class="cup-info"></span>
           <button type="button" class="cup-leave" data-act="leave" hidden>${T.leaveCup}</button>
         </header>
-        <section class="cup-setup" hidden></section>
+        <section class="cup-setup" hidden><div class="cup-card"></div></section>
         <section class="cup-draw" hidden></section>
         <footer class="cup-dock" hidden></footer>
       </div>`,
@@ -126,8 +126,8 @@ export class CupScreen {
       `<div class="chips" data-key="${key}">${items.map(([v, label]) => `<button type="button" data-v="${v}" class="${v === on ? 'on' : ''}">${label}</button>`).join('')}</div>`;
     const size = drawSize(s.entrants);
     const byes = size - s.entrants;
-    this.setupEl.innerHTML = `
-      <div class="cup-card">
+    // Only the card's contents change, so it does not slide in again on every pick.
+    this.setupEl.querySelector('.cup-card')!.innerHTML = `
         <p class="cup-lead">${T.cupLead}</p>
         <div class="menu-row"><span>${T.cupEvent}</span>${chips('format', [['singles', T.singles], ['doubles', T.doubles]], s.format)}</div>
         <div class="menu-row"><span>${s.format === 'doubles' ? T.cupTeams : T.cupPlayers}</span>
@@ -157,8 +157,7 @@ export class CupScreen {
           ],
           s.rivals,
         )}</div>
-        <button type="button" class="btn primary cup-go" data-act="start">${T.cupStart}</button>
-      </div>`;
+        <button type="button" class="btn primary cup-go" data-act="start">${T.cupStart}</button>`;
   }
 
   /** The draw, with live scores of matches on other courts and what to do next. */
@@ -176,9 +175,16 @@ export class CupScreen {
     this.renderDock(action);
   }
 
-  /** Redraws only the scores (cheap enough for every few frames while matches run). */
+  /**
+   * Redraws only the cards of matches being played (every few frames while they run). The
+   * rest of the draw is left alone, so scrolling it is never interrupted.
+   */
   updateLive(cup: Cup, you: string, live: Map<string, LiveScore>): void {
-    this.renderDraw(cup, you, live);
+    for (const [id, score] of live) {
+      const card = this.drawEl.querySelector<HTMLElement>(`.cup-match[data-id="${id}"]`);
+      const m = cup.rounds.flat().find((x) => x.id === id);
+      if (card && m) card.outerHTML = this.matchCard(cup, m, you, score);
+    }
   }
 
   private renderDraw(cup: Cup, you: string, live: Map<string, LiveScore>): void {
@@ -195,8 +201,10 @@ export class CupScreen {
         <span class="trophy">🏆</span>${champ ? `${this.faces(champ)}<b>${escapeHtml(champ.name)}</b>` : '<b>?</b>'}</div></div></div>`,
     );
     this.drawEl.innerHTML = `<div class="cup-tree">${columns.join('')}</div>`;
-    this.drawEl.scrollLeft = scroll.x;
-    this.drawEl.scrollTop = scroll.y;
+    // Back to where it was scrolled (only if the new content moved it, so a scroll in
+    // progress is not cut short).
+    if (this.drawEl.scrollLeft !== scroll.x) this.drawEl.scrollLeft = scroll.x;
+    if (this.drawEl.scrollTop !== scroll.y) this.drawEl.scrollTop = scroll.y;
   }
 
   private matchCard(cup: Cup, m: CupMatch, you: string, live: LiveScore | undefined): string {
@@ -225,7 +233,16 @@ export class CupScreen {
     return `<span class="cup-faces">${e.characters.map((c) => `<img alt="" src="${this.pictures[c] ?? ''}" />`).join('')}</span>`;
   }
 
+  /** Changes only the dock (a countdown ticking, say), if what it says changed. */
+  setAction(a: CupAction): void {
+    const key = JSON.stringify(a);
+    if (key !== this.dockKey) this.renderDock(a);
+  }
+
+  private dockKey = '';
+
   private renderDock(a: CupAction): void {
+    this.dockKey = JSON.stringify(a);
     let html = '';
     if (a.kind === 'play') html = `<button type="button" class="btn primary cup-play" data-act="play">${T.cupPlay(a.round)} <kbd>Enter</kbd></button><p>${T.cupVs(escapeHtml(a.rival))}</p>`;
     else if (a.kind === 'simulating') html = `<p class="cup-busy">${T.cupOtherCourts}</p><button type="button" class="btn" data-act="skip">${T.cupSkip}</button>`;
