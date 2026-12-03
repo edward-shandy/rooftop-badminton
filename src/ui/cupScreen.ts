@@ -4,7 +4,7 @@
 // live, your next match lit up, and what to do next in the dock at the bottom. On a
 // laptop the rounds sit side by side; on a phone they scroll sideways, a round a screen.
 
-import { cupMax, CUP_MIN, drawSize, entrantOf, roundName, type Cup, type CupMatch, type CupRivals, type CupSetup, type Entrant } from '../game/cup';
+import { cupMax, CUP_MIN, drawSize, entrantOf, roundName, type Cup, type CupMatch, type CupRivals, type CupSetup, type Entrant, type LiveScore } from '../game/cup';
 import type { Level } from '../game/game';
 import { T } from './strings';
 
@@ -14,10 +14,15 @@ export type CupAction =
   | { kind: 'simulating' }
   | { kind: 'out' }
   | { kind: 'watching' }
-  | { kind: 'done'; youWon: boolean; champion: string };
+  | { kind: 'done'; youWon: boolean; champion: string }
+  // Online: the server starts matches on its own.
+  | { kind: 'starting'; round: string; rival: string; seconds: number }
+  | { kind: 'waiting' }
+  | { kind: 'outOnline' }
+  | { kind: 'spectating' }
+  | { kind: 'doneOnline'; youWon: boolean; champion: string };
 
-/** A match on another court, part way through. */
-export type LiveScore = { games: [number, number][]; current: [number, number] | null };
+export type { LiveScore };
 
 export class CupScreen {
   private readonly el: HTMLElement;
@@ -35,6 +40,8 @@ export class CupScreen {
   onNew: () => void = () => {};
   onLeave: () => void = () => {};
   onBack: () => void = () => {};
+  /** Online: back from a finished cup to the room. */
+  onRoom: () => void = () => {};
 
   constructor(root: HTMLElement) {
     root.insertAdjacentHTML(
@@ -67,6 +74,7 @@ export class CupScreen {
       else if (act === 'skip') this.onSkip();
       else if (act === 'watch') this.onWatch();
       else if (act === 'new') this.onNew();
+      else if (act === 'room') this.onRoom();
       else if (act === 'start' && this.setup) this.onStart({ ...this.setup, match: { ...this.setup.match } });
       const s = this.setup;
       const chip = el.closest<HTMLElement>('.chips[data-key] button');
@@ -154,13 +162,14 @@ export class CupScreen {
   }
 
   /** The draw, with live scores of matches on other courts and what to do next. */
-  showDraw(cup: Cup, you: string, pictures: Record<string, string>, live: Map<string, LiveScore>, action: CupAction): void {
+  showDraw(cup: Cup, you: string, pictures: Record<string, string>, live: Map<string, LiveScore>, action: CupAction, online = false): void {
     this.pictures = pictures;
     this.el.hidden = false;
     this.setupEl.hidden = true;
     this.drawEl.hidden = false;
     this.dock.hidden = false;
-    this.leaveBtn.hidden = action.kind === 'done';
+    // Online the cup belongs to the room: Home leaves the room, nobody leaves the cup alone.
+    this.leaveBtn.hidden = online || action.kind === 'done';
     const length = cup.match.bestOf === 3 ? T.cupFull : cup.match.pointsToWin === 11 ? T.cupQuick : T.cupOneGame;
     this.info.textContent = `${cup.format === 'doubles' ? T.doubles : T.singles} · ${T.cupEntrantsShort(cup.entrants.length)} · ${length}`;
     this.renderDraw(cup, you, live);
@@ -222,6 +231,12 @@ export class CupScreen {
     else if (a.kind === 'simulating') html = `<p class="cup-busy">${T.cupOtherCourts}</p><button type="button" class="btn" data-act="skip">${T.cupSkip}</button>`;
     else if (a.kind === 'out') html = `<p>${T.cupOut}</p><button type="button" class="btn primary" data-act="watch">${T.cupWatch}</button><button type="button" class="btn" data-act="new">${T.cupNew}</button>`;
     else if (a.kind === 'watching') html = `<p class="cup-busy">${T.cupOtherCourts}</p><button type="button" class="btn" data-act="skip">${T.cupSkip}</button>`;
+    else if (a.kind === 'starting') html = `<p class="cup-busy">${T.cupStartsIn(a.round, a.seconds)}</p><p>${T.cupVs(escapeHtml(a.rival))}</p>`;
+    else if (a.kind === 'waiting') html = `<p class="cup-busy">${T.cupWaiting}</p>`;
+    else if (a.kind === 'outOnline') html = `<p>${T.cupOutOnline}</p>`;
+    else if (a.kind === 'spectating') html = `<p>${T.cupSpectating}</p>`;
+    else if (a.kind === 'doneOnline')
+      html = `<p class="cup-result${a.youWon ? ' won' : ''}">${a.youWon ? T.cupYouWon : T.cupChampionIs(escapeHtml(a.champion))}</p><button type="button" class="btn primary" data-act="room">${T.backToRoom2}</button>`;
     else html = `<p class="cup-result${a.youWon ? ' won' : ''}">${a.youWon ? T.cupYouWon : T.cupChampionIs(escapeHtml(a.champion))}</p><button type="button" class="btn primary" data-act="new">${T.cupNew}</button><button type="button" class="btn" data-act="back">${T.home}</button>`;
     this.dock.innerHTML = html;
   }

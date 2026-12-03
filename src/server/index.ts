@@ -1,16 +1,17 @@
 // The online server: a Cloudflare Worker that hands each room socket (/ws/CODE) to that
 // code's Durable Object. The object keeps the room (seats, settings, who is who) and runs
-// its online matches with the same game code the browsers run (src/game via src/net/host).
+// its online play, one match or a whole cup, with the same game code the browsers run
+// (src/game, via src/net/runner and src/net/host).
 //
 // People are known by a random id their browser tab keeps (cid), so a reconnect gets its
 // seat back. A dropped person's seat waits RESUME_GRACE_MS; after that the computer takes it.
 
 import { DurableObject } from 'cloudflare:workers';
+import type { Cup } from '../game/cup';
 import type { Level, SeatId } from '../game/game';
-import { applyEdit, createRoom, freeSeat, gameConfig, humans, isRoomCode, seatPerson, type Room, type RoomEdit } from '../game/room';
-import { MatchHost } from '../net/host';
+import { applyEdit, createRoom, freeSeat, humans, isRoomCode, seatPerson, type Room, type RoomEdit } from '../game/room';
 import { CID_PATTERN, CLOSE_GONE, CLOSE_REPLACED, RESUME_GRACE_MS, TICK_MS, type ClientMessage, type ServerMessage } from '../net/protocol';
-import { SIM_DT } from '../game/shuttle';
+import { Runner } from '../net/runner';
 
 interface Env {
   ROOMS: DurableObjectNamespace<RoomHost>;
@@ -28,14 +29,9 @@ interface Attachment {
 interface Saved {
   room: Room;
   owners: Partial<Record<SeatId, string>>;
+  /** The last cup, finished or not (a cup in progress keeps the object awake). */
+  cup?: Cup | null;
 }
-
-/** Online, a person who has not served after this many seconds serves on their own. */
-const AUTO_SERVE = 8;
-/** Most simulation steps one server tick may catch up. */
-const MAX_CATCH_UP = 30;
-/** The result screen gets this long before the room is back to waiting. */
-const END_DELAY_MS = 1500;
 
 // Numbers on the wire get four decimals, plenty for drawing and replaying.
 const compact = (_key: string, value: unknown): unknown =>
@@ -51,8 +47,7 @@ export class RoomHost extends DurableObject<Env> {
   /** When each dropped person left, while their seat waits. */
   private readonly gone = new Map<string, number>();
   private nextConn = 1;
-  private match: MatchHost | null = null;
-  private matchStart = 0;
+  private readonly runner = new Runner((cids, message) => (cids === 'all' ? this.broadcast(message) : this.sendTo(cids, message)));
   private timer: ReturnType<typeof setInterval> | null = null;
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -62,8 +57,9 @@ export class RoomHost extends DurableObject<Env> {
     if (saved) {
       this.room = saved.room;
       this.owners = saved.owners;
-      // A match never sleeps, so a woken room has none running.
+      // A match never sleeps, so a woken room has none running; a finished cup stays to look at.
       this.room.playing = false;
+      if (saved.cup) this.runner.cup = saved.cup;
     }
     for (const socket of ctx.getWebSockets()) {
       const a = attachmentOf(socket);
@@ -107,10 +103,10 @@ export class RoomHost extends DurableObject<Env> {
     // Everything else needs a seat, held by this very connection.
     const seat = this.seatOf(a.cid);
     if (!seat || this.live.get(a.cid) !== a.conn || !this.room) return;
-    if (m.type === 'input') this.match?.input(seat, m.inputs);
+    if (m.type === 'input') this.runner.input(a.cid, m.inputs);
     else if (m.type === 'edit') this.edit(seat, m.edit);
-    else if (m.type === 'start') this.startMatch();
-    else if (m.type === 'leave') this.leaveMatch(seat);
+    else if (m.type === 'start') this.start();
+    else if (m.type === 'leave') this.runner.leave(a.cid);
     else if (m.type === 'bye') {
       this.live.delete(a.cid);
       this.gone.set(a.cid, 0); // long gone: the next check frees the seat
@@ -144,9 +140,9 @@ export class RoomHost extends DurableObject<Env> {
     this.gone.delete(a.cid);
 
     if (this.seatOf(a.cid)) {
-      // Coming back: same seat, and straight back into a match still running.
+      // Coming back: same seat, the cup's draw, and straight back into a match still running.
       this.broadcastRoom();
-      if (this.match && this.room?.playing) send(socket, this.match.start());
+      this.runner.rejoin(a.cid, Date.now());
       return;
     }
     const occupied = this.room !== null && humans(this.room).length > 0;
@@ -168,6 +164,8 @@ export class RoomHost extends DurableObject<Env> {
     }
     this.save();
     this.broadcastRoom();
+    // Someone new sees the cup (a spectator until the next one).
+    this.runner.rejoin(a.cid, Date.now());
   }
 
   private refuse(socket: WebSocket, type: 'missing' | 'full' | 'taken'): void {
@@ -199,49 +197,38 @@ export class RoomHost extends DurableObject<Env> {
     this.broadcastRoom();
   }
 
-  private startMatch(): void {
+  /** Start pressed: the room's match, or its cup. */
+  private start(): void {
     const room = this.room!;
-    if (room.playing) return;
-    const config = { ...gameConfig(room), autoServe: AUTO_SERVE };
-    this.match = new MatchHost(config, (Math.random() * 0xffff) | 1);
-    this.matchStart = Date.now();
-    room.playing = true;
-    this.broadcastRoom();
-    this.broadcast(this.match.start());
+    if (this.runner.playing) return;
+    const now = Date.now();
+    if (room.mode === 'cup') this.runner.startCup(room, this.owners, now);
+    else this.runner.startMatch(room, this.owners, now);
+    this.sync();
     this.timer ??= setInterval(() => this.tick(), TICK_MS);
   }
 
-  /** You quit the match: the computer plays your seat until it ends; you wait in the room. */
-  private leaveMatch(seat: SeatId): void {
-    const m = this.match;
-    if (!m || !m.game.humans.has(seat)) return;
-    m.setHuman(seat, false);
-    if (m.game.humans.size === 0) this.endMatch();
-  }
-
   private tick(): void {
-    const m = this.match;
-    if (!m) return;
-    const due = Math.floor((Date.now() - this.matchStart) / (SIM_DT * 1000));
-    m.stepTo(Math.min(due, m.tick + MAX_CATCH_UP));
-    // A long stall (the object was busy) is not caught up: the match just carries on later.
-    if (due > m.tick + MAX_CATCH_UP) this.matchStart = Date.now() - m.tick * SIM_DT * 1000;
-    this.broadcast(m.state());
-    if (m.over) {
-      clearInterval(this.timer!);
+    this.runner.tick(this.room, this.owners, Date.now());
+    this.sync();
+    if (!this.runner.busy && this.timer) {
+      clearInterval(this.timer);
       this.timer = null;
-      setTimeout(() => this.endMatch(), END_DELAY_MS);
     }
   }
 
-  private endMatch(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
-    this.match = null;
-    if (!this.room) return;
-    this.room.playing = false;
-    this.broadcast({ type: 'end' });
-    this.broadcastRoom();
+  /** Whether the room is playing follows the runner; the room goes out when that changes. */
+  private sync(): void {
+    const room = this.room;
+    if (!room) return;
+    const playing = this.runner.playing;
+    if (room.playing !== playing || this.runner.roomChanged) {
+      const was = room.playing;
+      room.playing = playing;
+      this.runner.roomChanged = false;
+      if (was !== playing) this.broadcastRoom();
+      this.save();
+    }
   }
 
   /** A socket closed: if it held a seat, the seat waits a while for its person. */
@@ -265,18 +252,20 @@ export class RoomHost extends DurableObject<Env> {
       if (!seat || !this.room) continue;
       delete this.owners[seat];
       freeSeat(this.room, seat);
-      if (this.match?.game.humans.has(seat)) this.match.setHuman(seat, false);
+      this.runner.leave(cid);
     }
     if (this.gone.size) this.graceTimer = setTimeout(() => this.expire(), 1000);
     if (this.room && humans(this.room).length === 0) {
       // Nobody left: the room is gone, and its code free again.
-      this.endMatch();
+      this.runner.stop();
+      if (this.timer) clearInterval(this.timer);
+      this.timer = null;
       this.room = null;
       this.owners = {};
       this.ctx.storage.kv.delete('room');
       return;
     }
-    if (this.match && this.match.game.humans.size === 0) this.endMatch();
+    this.sync();
     this.save();
     this.broadcastRoom();
   }
@@ -291,7 +280,7 @@ export class RoomHost extends DurableObject<Env> {
   }
 
   private save(): void {
-    if (this.room) this.ctx.storage.kv.put<Saved>('room', { room: this.room, owners: this.owners });
+    if (this.room) this.ctx.storage.kv.put<Saved>('room', { room: this.room, owners: this.owners, cup: this.runner.cup });
   }
 
   /** The room to everyone in it, each told which seat is theirs. */
@@ -302,6 +291,20 @@ export class RoomHost extends DurableObject<Env> {
       const a = attachmentOf(socket);
       const seat = a && this.live.get(a.cid) === a.conn ? this.seatOf(a.cid) : null;
       if (seat) send(socket, { type: 'room', room, you: seat });
+    }
+  }
+
+  /** A message to some people, by cid. */
+  private sendTo(cids: string[], message: ServerMessage): void {
+    const text = JSON.stringify(message, compact);
+    for (const socket of this.ctx.getWebSockets()) {
+      const a = attachmentOf(socket);
+      if (!a || this.live.get(a.cid) !== a.conn || !cids.includes(a.cid)) continue;
+      try {
+        socket.send(text);
+      } catch {
+        // gone mid-send: its close event cleans up
+      }
     }
   }
 

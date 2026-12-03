@@ -20,6 +20,7 @@ import {
   champion,
   createCup,
   entrantOf,
+  entrantOfSeat,
   isOut,
   matchesToSimulate,
   MatchSim,
@@ -28,6 +29,7 @@ import {
   roundName,
   soloEntrants,
   YOU,
+  type Cup,
   type CupSetup,
 } from './game/cup';
 import { racketColumn } from './game/shots';
@@ -98,6 +100,16 @@ const cupScreen = new CupScreen(hudRoot);
 let cupSave: SavedCup | null = loadCup();
 let cupMatch: string | null = null;
 let cupCast: Record<SeatId, string> | null = null;
+/**
+ * Online: the room's cup as the server last sent it, a finished one already left for the
+ * room, and for the match being played who is who (the server decides, in a cup not
+ * always your room seat).
+ */
+let netCup: Extract<ServerMessage, { type: 'cup' }> | null = null;
+let netCupSeen: Cup | null = null;
+let netCupMatch: string | null = null;
+let netCast: Record<SeatId, string> | null = null;
+let netNames: Partial<Record<SeatId, string>> | null = null;
 /** Matches on the other courts, played a slice per frame while the draw is shown. */
 const cupSims: MatchSim[] = [];
 let cupRedrawIn = 0;
@@ -301,7 +313,7 @@ function startGame(config: GameConfig): void {
 
 /** Puts a game on court: the models, the HUD and the counters. */
 function beginGame(g: Game, config: GameConfig): void {
-  const cupOn = cupMatch !== null && config.mode === 'match';
+  const cupOn = (cupMatch !== null || netCupMatch !== null) && config.mode === 'match';
   if (cupOn) hud.setResultButtons(T.backToDraw, null);
   else hud.setResultButtons(T.playAgain, config.mode === 'match' && room ? T.backToRoom : T.backToMenu);
   ensureCast();
@@ -385,6 +397,9 @@ function leaveGame(): void {
   const fromRoom = !fromCup && lastConfig?.mode === 'match' && room !== null;
   cupMatch = null;
   cupCast = null;
+  netCupMatch = null;
+  netCast = null;
+  netNames = null;
   if (net) {
     // The computer plays your seat until the match ends; you wait in the room.
     if (game && game.state !== 'over') online.send({ type: 'leave' });
@@ -422,7 +437,7 @@ addEventListener('keydown', (e) => {
     if (coach.finished && !quick.open) coach.onPlay();
     else if (hud.resultVisible) hud.onAgain();
     else if (roomScreen.visible && !roomScreen.typing) roomScreen.onStart();
-    else if (cupScreen.visible && cupSave && cupAction().kind === 'play') cupScreen.onPlay();
+    else if (cupScreen.visible && cupSave && !online.active && cupAction().kind === 'play') cupScreen.onPlay();
     else if (menu.visible) menu.start();
   }
 });
@@ -457,6 +472,7 @@ const [, characters] = await Promise.all([loadRooftop(scene, renderer), loadChar
 let crowd!: Crowd;
 /** Who plays each seat: the room's picks, or (without a room) you and a few defaults. */
 function castOf(): Record<SeatId, string> {
+  if (net && netCast) return netCast;
   if (cupMatch && cupCast) return cupCast;
   const mine = room?.seats.find((x) => x.id === mySeat)?.character ?? prefs.character;
   const others = PEOPLE.map((p) => p.id).filter((id) => id !== mine);
@@ -521,10 +537,14 @@ function setSeat(seat: SeatId): void {
 function rivalNames(): string | null {
   const people = lastConfig?.humans ?? [];
   if (!net || !room) return null;
-  const them = room.seats.filter((s) => s.side !== mySide());
-  // People who are still here and play in this match (a seat given to the computer is not).
-  if (!them.some((s) => s.human && people.includes(s.id))) return null;
-  return them.map((s) => s.name || T.namePlaceholder).join(' & ');
+  const theirs = (['near0', 'near1', 'far0', 'far1'] as SeatId[]).filter((seat) => sideOfSeat(seat) !== mySide());
+  // People who play in this match on the other side; in a room match only those still here.
+  const still = (seat: SeatId) => netCupMatch !== null || room!.seats.some((s) => s.id === seat && s.human);
+  if (!theirs.some((seat) => people.includes(seat) && still(seat))) return null;
+  return theirs
+    .filter((seat) => netNames?.[seat])
+    .map((seat) => netNames![seat])
+    .join(' & ');
 }
 
 /** The scoreboard's faces: your team's portraits on the left, the other team's on the right. */
@@ -534,6 +554,7 @@ function showTeams(): void {
   const cast = castOf();
   const pics = portraits(characters, [...new Set(g.seats.map((seat) => cast[seat]))]);
   const face = (seat: SeatId) => {
+    if (net && netNames) return { name: netNames[seat] || T.namePlaceholder, picture: pics[cast[seat]], you: seat === mySeat };
     const s = cupMatch ? undefined : room?.seats.find((x) => x.id === seat);
     const fallback = seat === mySeat ? prefs.name || T.you : (PEOPLE.find((p) => p.id === cast[seat])?.name ?? T.cpu);
     return { name: (s && (s.name || (s.human ? T.namePlaceholder : ''))) || fallback, picture: pics[cast[seat]], you: seat === mySeat };
@@ -549,6 +570,14 @@ function showTeams(): void {
 function showRoom(): void {
   menu.hide();
   setSeat(online.active && online.you ? online.you : 'near0');
+  // A cup on in the room (or just won, not yet left): its draw instead.
+  const c = netCup?.cup;
+  if (online.active && room?.mode === 'cup' && c && c !== netCupSeen && (room.playing || champion(c))) {
+    roomScreen.hide();
+    showNetCup();
+    return;
+  }
+  cupScreen.hide();
   roomScreen.setStatus(online.connected ? 'online' : online.active ? 'connecting' : 'offline');
   roomScreen.show(room!, pictures(), mySeat);
   ensureCast();
@@ -643,6 +672,12 @@ online.onRefused = (why: Refusal) => {
 };
 online.onMessage = (m: ServerMessage) => {
   if (m.type === 'start') startOnline(m);
+  else if (m.type === 'cup') {
+    netCup = m;
+    if (!m.cup) netCupSeen = null;
+    // On the room page or the draw: show what is on now (the draw once a cup starts).
+    if (!game && (roomScreen.visible || cupScreen.visible)) showRoom();
+  }
   else if (m.type === 'state') {
     if (!net) return;
     net.receive(m);
@@ -777,7 +812,7 @@ function showCup(): void {
  * page never stalls), counting their scores up on the draw, and records each as it ends.
  */
 function stepCup(dt: number): void {
-  if (!cupSave || !cupScreen.visible || !cupSims.length) return;
+  if (!cupSave || !cupScreen.visible || !cupSims.length || online.active) return;
   const budget = 6 / cupSims.length;
   for (const sim of cupSims) sim.run(budget);
   finishCupSims(false);
@@ -866,9 +901,54 @@ cupScreen.onLeave = () => {
   showHome();
 };
 cupScreen.onBack = () => {
+  // Online the draw is the room's: Home leaves the room.
+  if (online.active) {
+    cupScreen.hide();
+    roomScreen.onBack();
+    return;
+  }
   cupScreen.hide();
   showHome();
 };
+cupScreen.onRoom = () => {
+  netCupSeen = netCup?.cup ?? null;
+  showRoom();
+};
+
+/** Your entrant in the room's cup, if you are in it. */
+function myNetEntrant(): string | null {
+  const c = netCup?.cup;
+  if (!c || !room || !online.you) return null;
+  const id = entrantOfSeat(room.format, online.you);
+  return c.entrants.some((e) => e.id === id) ? id : null;
+}
+
+/** What the online draw's dock says: a countdown, waiting, out, watching, or the champion. */
+function netCupAction(): CupAction {
+  const n = netCup!;
+  const c = n.cup!;
+  const me = myNetEntrant();
+  const champ = champion(c);
+  if (champ) return { kind: 'doneOnline', youWon: champ.id === me, champion: champ.name };
+  if (!me) return { kind: 'spectating' };
+  const m = nextMatchOf(c, me);
+  if (m) {
+    const rival = entrantOf(c, m.a === me ? m.b : m.a)!;
+    const seconds = n.starts[m.id];
+    if (seconds !== undefined) return { kind: 'starting', round: roundName(c, m.round), rival: rival.name, seconds };
+    return { kind: 'waiting' };
+  }
+  return isOut(c, me) ? { kind: 'outOnline' } : { kind: 'waiting' };
+}
+
+/** The room's cup draw, with what is being played and when your match starts. */
+function showNetCup(): void {
+  const n = netCup!;
+  const c = n.cup!;
+  menu.hide();
+  const pics = portraits(characters, [...new Set(c.entrants.flatMap((e) => e.characters))]);
+  cupScreen.showDraw(c, myNetEntrant() ?? '', pics, new Map(Object.entries(n.live)), netCupAction(), true);
+}
 
 /** Your cup match ended: its result goes into the draw. */
 function recordCupMatch(g: Game): void {
@@ -884,8 +964,12 @@ function recordCupMatch(g: Game): void {
 
 /** An online match starts (or carries on, after a reconnect) from the server's state. */
 function startOnline(m: Extract<ServerMessage, { type: 'start' }>): void {
-  if (!online.you || !m.config.humans?.includes(online.you)) return; // the next one is yours
-  setSeat(online.you);
+  if (!m.config.humans?.includes(m.you)) return; // not yours (you left it)
+  // Your seat in this match (in a cup not always your room seat), and who is who.
+  setSeat(m.you);
+  netCupMatch = m.matchId ?? null;
+  netCast = m.cast;
+  netNames = m.names;
   net = new Predictor(m.config, m.seed, mySeat, m.tick, m.snap);
   serverClock = { tick: m.tick, at: performance.now() };
   pendingServerEvents.length = 0;
@@ -894,8 +978,16 @@ function startOnline(m: Extract<ServerMessage, { type: 'start' }>): void {
   lastSent = null;
   menu.hide();
   roomScreen.hide();
+  cupScreen.hide();
   quick.setOpen(false);
   beginGame(net.game, m.config);
+  // A cup match opens with its round.
+  const c = netCup?.cup;
+  const cm = c && m.matchId ? c.rounds.flat().find((x) => x.id === m.matchId) : null;
+  if (c && cm) {
+    const theirs = net.game.seats.filter((seat) => sideOfSeat(seat) !== mySide()).map((seat) => m.names[seat]);
+    hud.announce(roundName(c, cm.round).toUpperCase(), T.cupVs(theirs.filter(Boolean).join(' & ')));
+  }
 }
 
 const scoreboard = new Scoreboard();

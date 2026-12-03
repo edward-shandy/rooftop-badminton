@@ -128,8 +128,15 @@ export class MatchHost {
     return { type: 'state', tick: this.tick, snap: this.game.snapshot(), moves, events, acks: { ...this.acks }, late: { ...this.late } };
   }
 
-  /** What a browser joining (or coming back) needs to start drawing the match. */
-  start(): Extract<ServerMessage, { type: 'start' }> {
+  /** What a browser joining (or coming back) needs to start drawing the match (the server adds who is who). */
+  start(): Pick<Extract<ServerMessage, { type: 'start' }>, 'type' | 'config' | 'seed' | 'tick' | 'snap'> {
     return { type: 'start', config: { ...this.config, humans: [...this.game.humans] }, seed: this.seed, tick: this.tick, snap: this.game.snapshot() };
+  }
+
+  /** The score so far, for a draw. */
+  get score(): { games: [number, number][]; current: [number, number] | null } {
+    const m = this.game.match;
+    if (!m) return { games: [], current: null };
+    return { games: m.history.map((g): [number, number] => [g.near, g.far]), current: m.over ? null : [m.score.near, m.score.far] };
   }
 }

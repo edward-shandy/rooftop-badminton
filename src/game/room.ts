@@ -6,7 +6,9 @@
 
 import characters from '../../shared/characters.json';
 import type { Side } from './court';
+import type { CupRivals } from './cup';
 import type { Format, GameConfig, Level, SeatId } from './game';
+import type { MatchConfig } from './match';
 
 export type { SeatId };
 
@@ -27,9 +29,24 @@ export interface Room {
   pointsToWin: 11 | 21;
   bestOf: 1 | 3;
   seats: Seat[];
-  /** Online: a match is being played right now (the room waits until it ends). */
+  /** Online: a match (or a cup) is being played right now; the room waits until it ends. */
   playing?: boolean;
+  /** One match, or a cup with everyone in the room in the draw. 'match' when left out. */
+  mode?: RoomMode;
+  /** The cup's settings, for mode 'cup'. */
+  cup?: RoomCup;
 }
+
+export type RoomMode = 'match' | 'cup';
+
+export interface RoomCup {
+  /** Entrants in the draw; the computer fills the places people do not. */
+  entrants: number;
+  match: MatchConfig;
+  rivals: CupRivals;
+}
+
+export const DEFAULT_ROOM_CUP: RoomCup = { entrants: 8, match: { pointsToWin: 21, bestOf: 1 }, rivals: 'mixed' };
 
 export interface Person {
   id: string;
@@ -86,6 +103,14 @@ const SEATS: Record<Format, SeatId[]> = {
   doubles: ['near0', 'near1', 'far0', 'far1'],
 };
 
+/**
+ * The seats a room has: two for a singles match, four for doubles, and four for a singles
+ * cup too (four people, each in the draw on their own).
+ */
+function seatsFor(format: Format, mode: RoomMode | undefined): SeatId[] {
+  return mode === 'cup' ? SEATS.doubles : SEATS[format];
+}
+
 /** Who the computer seats are, when nobody has picked: first one still free. */
 const AI_PREFERENCE: Record<SeatId, string[]> = {
   near0: ['ace'],
@@ -104,7 +129,7 @@ export interface Player {
 
 /** A new room with you in seat near0 and the computer everywhere else. */
 export function createRoom(code: string, format: Format, you: Player, level: Level = 'normal'): Room {
-  const room: Room = { code, format, pointsToWin: 11, bestOf: 1, seats: [] };
+  const room: Room = { code, format, pointsToWin: 11, bestOf: 1, seats: [], mode: 'match' };
   room.seats = SEATS[format].map((id) => seat(id, level));
   const mine = room.seats[0];
   mine.human = true;
@@ -125,15 +150,29 @@ function seat(id: SeatId, level: Level): Seat {
  */
 export function setFormat(room: Room, format: Format): boolean {
   if (room.format === format) return true;
-  // Singles has room for two people.
-  if (SEATS[format].length < humans(room).length) return false;
+  return relayout(room, format, room.mode);
+}
+
+/** Switches between one match and a cup; a singles match room has seats for two only. */
+export function setMode(room: Room, mode: RoomMode): boolean {
+  if ((room.mode ?? 'match') === mode) return true;
+  if (mode === 'cup') room.cup ??= { ...DEFAULT_ROOM_CUP, match: { ...DEFAULT_ROOM_CUP.match } };
+  return relayout(room, room.format, mode);
+}
+
+function relayout(room: Room, format: Format, mode: RoomMode | undefined): boolean {
+  const ids = seatsFor(format, mode);
+  // Not everyone would have a seat.
+  if (ids.length < humans(room).length) return false;
   const old = room.seats;
   room.format = format;
-  room.seats = SEATS[format].map((id) => {
+  room.mode = mode;
+  if (room.cup && format === 'doubles') room.cup.entrants = Math.min(room.cup.entrants, 12);
+  room.seats = ids.map((id) => {
     const before = old.find((s) => s.id === id);
     return before ? { ...before } : seat(id, old.find((s) => !s.human)?.level ?? 'normal');
   });
-  for (const person of old.filter((s) => s.human && !SEATS[format].includes(s.id))) {
+  for (const person of old.filter((s) => s.human && !ids.includes(s.id))) {
     const free = room.seats.find((s) => s.side === person.side && !s.human) ?? room.seats.find((s) => !s.human);
     if (free) Object.assign(free, { human: true, name: person.name, character: person.character });
   }
@@ -243,7 +282,11 @@ export type RoomEdit =
   | { kind: 'name'; name: string }
   | { kind: 'character'; character: string }
   /** Move to a seat the computer plays. */
-  | { kind: 'seat'; seat: SeatId };
+  | { kind: 'seat'; seat: SeatId }
+  | { kind: 'mode'; mode: RoomMode }
+  | { kind: 'cupEntrants'; entrants: number }
+  | { kind: 'cupLength'; pointsToWin: 11 | 21; bestOf: 1 | 3 }
+  | { kind: 'cupRivals'; rivals: CupRivals };
 
 const LEVELS: readonly Level[] = ['easy', 'normal', 'hard'];
 const SEAT_NAMES: readonly string[] = ['near0', 'near1', 'far0', 'far1'];
@@ -281,6 +324,26 @@ export function applyEdit(room: Room, by: SeatId, edit: RoomEdit): SeatId {
       return by;
     case 'seat':
       return SEAT_NAMES.includes(e.seat as string) ? moveSeat(room, by, e.seat as SeatId) : by;
+    case 'mode':
+      if (e.mode === 'match' || e.mode === 'cup') {
+        const wears = room.seats.find((s) => s.id === by)?.character;
+        setMode(room, e.mode);
+        return room.seats.find((s) => s.human && s.character === wears)?.id ?? by;
+      }
+      return by;
+    case 'cupEntrants':
+      if (room.cup && typeof e.entrants === 'number' && Number.isInteger(e.entrants)) {
+        room.cup.entrants = Math.max(2, Math.min(room.format === 'doubles' ? 12 : 16, e.entrants));
+      }
+      return by;
+    case 'cupLength':
+      if (room.cup && (e.pointsToWin === 11 || e.pointsToWin === 21) && (e.bestOf === 1 || e.bestOf === 3)) {
+        room.cup.match = { pointsToWin: e.pointsToWin, bestOf: e.bestOf };
+      }
+      return by;
+    case 'cupRivals':
+      if (room.cup && (e.rivals === 'mixed' || LEVELS.includes(e.rivals as Level))) room.cup.rivals = e.rivals as CupRivals;
+      return by;
     default:
       return by;
   }

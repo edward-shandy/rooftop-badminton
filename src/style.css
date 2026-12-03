@@ -2722,3 +2722,34 @@ body.overlay .hint {
     font-size: 18px;
   }
 }
+
+/* Online rooms: one match or a cup, and a singles cup's open places. */
+.room-mode[hidden] {
+  display: none;
+}
+
+.room-mode .chips button[data-v='cup'].on {
+  background: #f4b183;
+  color: var(--brown);
+}
+
+.room-settings[hidden] {
+  display: none;
+}
+
+.seat.open {
+  border: 2px dashed rgba(110, 63, 38, 0.35);
+  background: transparent;
+}
+
+.seat-empty {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  border: 2px dashed rgba(110, 63, 38, 0.35);
+  font-size: 22px;
+  opacity: 0.5;
+}

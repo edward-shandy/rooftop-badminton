@@ -69,6 +69,16 @@ export const T = {
   cupYouWon: 'You won the cup!',
   cupChampionIs: (name: string) => `${name} won the cup.`,
   backToDraw: 'Back to the draw',
+  oneMatch: 'Match',
+  otherTeam: 'Other team',
+  openPlace: 'Open place',
+  startCup: 'Start the cup',
+  startAllCup: 'Starts the cup for everyone here. The computer fills the rest of the draw.',
+  cupStartsIn: (round: string, s: number) => `Your ${round.toLowerCase()} starts in ${s}…`,
+  cupWaiting: 'Waiting for the matches before yours…',
+  cupOutOnline: 'You are out. The cup goes on.',
+  cupSpectating: 'This cup started before you came in. You play in the next one.',
+  backToRoom2: 'Back to the room',
 
   // Room
   room: 'Room',

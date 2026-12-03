@@ -7,6 +7,7 @@
 // the same simulation a little ahead of the server, its own player straight from the
 // keys, and lines up with the server's state whenever one arrives (src/net/predict.ts).
 
+import type { Cup, LiveScore } from '../game/cup';
 import type { GameConfig, GameEvent, GameSnap, SeatId } from '../game/game';
 import type { Room, RoomEdit } from '../game/room';
 import type { Button } from '../game/shots';
@@ -55,8 +56,22 @@ export type ServerMessage =
   | { type: 'taken' }
   /** Another tab of yours took over the seat. */
   | { type: 'replaced' }
-  /** A match starts (or, for someone coming back, carries on) from this state. */
-  | { type: 'start'; config: GameConfig; seed: number; tick: number; snap: GameSnap }
+  /**
+   * A match starts (or, for someone coming back, carries on) from this state. `you` is the
+   * seat you play in it (in a cup not always your room seat), `cast` who wears what, and
+   * `matchId` the cup match it is, if any.
+   */
+  | {
+      type: 'start';
+      config: GameConfig;
+      seed: number;
+      tick: number;
+      snap: GameSnap;
+      you: SeatId;
+      cast: Record<SeatId, string>;
+      names: Partial<Record<SeatId, string>>;
+      matchId?: string;
+    }
   | {
       type: 'state';
       /** Ticks simulated so far; `snap` is the state after them. */
@@ -71,8 +86,13 @@ export type ServerMessage =
       /** How many inputs from each person arrived after their tick was played (late). */
       late: Partial<Record<SeatId, number>>;
     }
-  /** The match is over or was abandoned: back to the room. */
-  | { type: 'end' }
+  /** The match is over or was abandoned: back to the room (or the cup's draw). */
+  | { type: 'end'; matchId?: string }
+  /**
+   * The room's cup: the draw, the scores of matches being played, and the seconds until
+   * each match with people in it starts. Null when the cup is gone.
+   */
+  | { type: 'cup'; cup: Cup | null; live: Record<string, LiveScore>; starts: Record<string, number> }
   | { type: 'pong'; t: number };
 
 export interface TickEvent {
