@@ -86,6 +86,28 @@ export class Hud {
     this.result.querySelector('[data-act="menu"]')!.textContent = text;
   }
 
+  /**
+   * The result card's buttons: the first (Enter) and the second, or no second at all. A cup
+   * match has one way on, back to the draw.
+   */
+  setResultButtons(again: string, menu: string | null): void {
+    this.result.querySelector('[data-act="again"]')!.innerHTML = `${again} <kbd>Enter</kbd>`;
+    const m = this.result.querySelector<HTMLElement>('[data-act="menu"]')!;
+    m.hidden = menu === null;
+    if (menu) m.textContent = menu;
+  }
+
+  /** A big call before a match, such as the round of a cup. */
+  announce(big: string, sub: string): void {
+    this.banner.querySelector('.big')!.textContent = big;
+    this.sub.textContent = sub;
+    this.banner.className = 'banner win';
+    this.banner.hidden = false;
+    void this.banner.offsetWidth;
+    this.banner.classList.add('show');
+    this.bannerTimer = 2.4;
+  }
+
   /** Clears the match layer: no score, call-outs, hint or result (for the home screen). */
   hideAll(): void {
     for (const el of [this.rallyPill, this.scorePill, this.tag, this.result, this.banner, this.pop, this.hint]) el.hidden = true;

@@ -1243,6 +1243,21 @@ body.touch-ui .btn kbd {
   background: #9fd3c7;
 }
 
+/* The Cup card spans the row under Singles and Doubles. */
+.mode-card.cup-card-home {
+  grid-column: 1 / -1;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: #f4b183;
+  text-align: left;
+}
+
+.mode-card.cup-card-home b {
+  font-size: 22px;
+}
+
 .mode-card b {
   font-size: 26px;
 }
@@ -2252,5 +2267,458 @@ body.overlay .hint {
   }
   .room-note {
     display: none;
+  }
+}
+
+/* --- Cup ------------------------------------------------------------------------------ */
+
+.cup {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: rgba(58, 33, 20, 0.45);
+  color: var(--brown);
+}
+
+.cup[hidden],
+.cup-setup[hidden],
+.cup-draw[hidden],
+.cup-dock[hidden],
+.cup-leave[hidden] {
+  display: none;
+}
+
+.cup-top,
+.cup-card,
+.cup-dock {
+  background: var(--cream);
+  border: 4px solid var(--brown);
+  box-shadow: 0 6px 0 var(--brown);
+}
+
+.cup-top {
+  width: min(1100px, calc(100% - 70px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 999px;
+  animation: room-drop 0.35s cubic-bezier(0.2, 1.2, 0.4, 1) both;
+}
+
+.cup-title {
+  margin: 0;
+  font-size: 24px;
+}
+
+.cup-info {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0.75;
+}
+
+.cup-leave {
+  border: 0;
+  background: none;
+  font: 700 13px 'Fredoka', system-ui, sans-serif;
+  color: var(--terracotta);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.cup-setup {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  overflow: auto;
+}
+
+.cup-card {
+  width: min(460px, 100%);
+  padding: 18px 20px;
+  border-radius: 26px;
+  animation: room-rise 0.35s cubic-bezier(0.2, 1.2, 0.4, 1) both;
+}
+
+.cup-lead {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.cup-note {
+  margin: -4px 0 6px;
+  font-size: 12px;
+  text-align: right;
+  opacity: 0.7;
+}
+
+.cup-stepper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cup-stepper b {
+  min-width: 2ch;
+  font-size: 24px;
+  text-align: center;
+}
+
+.cup-stepper button {
+  width: 36px;
+  height: 36px;
+  border: 3px solid var(--brown);
+  border-radius: 50%;
+  background: #ffd45a;
+  box-shadow: 0 3px 0 var(--brown);
+  font: 700 20px 'Fredoka', system-ui, sans-serif;
+  color: var(--brown);
+  cursor: pointer;
+}
+
+.cup-stepper button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.cup-go {
+  width: 100%;
+  margin-top: 12px;
+  font-size: 22px;
+}
+
+/* The draw: rounds side by side, each a column whose matches spread out so a match sits
+   level with the two it comes from. */
+.cup-draw {
+  flex: 1;
+  min-height: 0;
+  width: min(1180px, 100%);
+  overflow: auto;
+  scroll-snap-type: x proximity;
+}
+
+.cup-tree {
+  display: flex;
+  gap: 22px;
+  min-height: 100%;
+  width: max-content;
+  margin: 0 auto;
+  padding: 4px 6px 10px;
+}
+
+.cup-round {
+  display: flex;
+  flex-direction: column;
+  width: 230px;
+  scroll-snap-align: start;
+}
+
+.cup-round h3 {
+  margin: 0 0 8px;
+  padding: 3px 10px;
+  align-self: flex-start;
+  border-radius: 999px;
+  background: var(--brown);
+  color: var(--cream);
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.cup-round.yours h3 {
+  background: #ffd45a;
+  color: var(--brown);
+  box-shadow: inset 0 0 0 2px var(--brown);
+}
+
+.cup-matches {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  gap: 8px;
+}
+
+.cup-match {
+  position: relative;
+  border: 3px solid var(--brown);
+  border-radius: 14px;
+  background: var(--cream);
+  box-shadow: 0 3px 0 var(--brown);
+  overflow: visible;
+}
+
+/* A line out to the next round. */
+.cup-round:not(.champion-col) .cup-match::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: -25px;
+  width: 22px;
+  border-top: 3px solid rgba(255, 241, 220, 0.75);
+}
+
+.cup-match.bye {
+  opacity: 0.7;
+}
+
+.cup-match.mine {
+  border-color: #c98a12;
+}
+
+.cup-match.next {
+  background: #fff3c4;
+  box-shadow:
+    0 3px 0 var(--brown),
+    0 0 0 4px #ffd45a;
+  animation: cup-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes cup-pulse {
+  50% {
+    box-shadow:
+      0 3px 0 var(--brown),
+      0 0 0 7px rgba(255, 212, 90, 0.55);
+  }
+}
+
+.cup-match.live {
+  border-color: #2f7d74;
+}
+
+.cup-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 2px 8px 2px 4px;
+}
+
+.cup-row + .cup-row {
+  border-top: 2px dashed rgba(110, 63, 38, 0.25);
+}
+
+.cup-row .seed {
+  width: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  opacity: 0.7;
+}
+
+.cup-row .who {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cup-row .who small {
+  font-size: 9px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: rgba(110, 63, 38, 0.15);
+  vertical-align: 1px;
+}
+
+.cup-row.empty .who {
+  font-style: italic;
+  opacity: 0.55;
+}
+
+.cup-row.won .who {
+  font-weight: 800;
+}
+
+.cup-row.lost {
+  opacity: 0.5;
+}
+
+.cup-row.you .who::after {
+  content: ' ★';
+  color: #c98a12;
+}
+
+.cup-faces {
+  display: flex;
+  flex: none;
+}
+
+.cup-faces img {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--brown);
+  background: #f6e3c4;
+  object-fit: cover;
+}
+
+.cup-faces img + img {
+  margin-left: -9px;
+}
+
+.cup-row .scores {
+  display: flex;
+  gap: 3px;
+}
+
+.cup-row .scores i {
+  min-width: 20px;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  opacity: 0.6;
+}
+
+.cup-row .scores i.w {
+  opacity: 1;
+}
+
+.cup-row .scores i.now {
+  opacity: 1;
+  color: #2f7d74;
+}
+
+.champion-col {
+  width: 170px;
+}
+
+.cup-trophy {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 14px 10px;
+  border: 3px solid var(--brown);
+  border-radius: 18px;
+  background: #ffe9a8;
+  box-shadow: 0 3px 0 var(--brown);
+  text-align: center;
+  font-size: 14px;
+}
+
+.cup-trophy .trophy {
+  font-size: 40px;
+  line-height: 1;
+}
+
+.cup-trophy .cup-faces img {
+  width: 44px;
+  height: 44px;
+}
+
+.cup-trophy.you {
+  background: #ffd45a;
+  animation: cup-pulse 1.4s ease-in-out infinite;
+}
+
+.cup-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  width: min(760px, 100%);
+  padding: 10px 14px;
+  border-radius: 24px;
+}
+
+.cup-dock p {
+  margin: 0;
+  font-weight: 700;
+}
+
+.cup-play {
+  font-size: 22px;
+}
+
+.cup-busy::after {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: #2f7d74;
+  animation: cup-blink 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes cup-blink {
+  to {
+    opacity: 0.2;
+  }
+}
+
+.cup-result {
+  font-size: 18px;
+}
+
+.cup-result.won {
+  font-size: 22px;
+  color: #c98a12;
+}
+
+/* Phones: a round a screen, scrolled sideways. */
+@media (max-width: 720px) {
+  .cup {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .cup-top {
+    width: calc(100% - 64px);
+    align-self: flex-start;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    border-radius: 22px;
+  }
+  .cup-title {
+    font-size: 20px;
+  }
+  .cup-info {
+    flex-basis: 100%;
+    order: 5;
+  }
+  .cup-round {
+    width: min(78vw, 280px);
+  }
+  .cup-dock {
+    border-radius: 20px;
+  }
+  .cup-play {
+    font-size: 18px;
+  }
+}
+
+@media (max-height: 500px) {
+  .cup {
+    gap: 8px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .cup-top {
+    padding: 4px 8px;
+  }
+  .cup-card {
+    padding: 10px 16px;
+  }
+  .cup-card .menu-row {
+    margin: 6px 0;
+  }
+  .cup-dock {
+    padding: 6px 12px;
+  }
+  .cup-play {
+    font-size: 18px;
   }
 }

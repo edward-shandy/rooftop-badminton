@@ -16,6 +16,20 @@ import { Online, roomBeforeReload, type Refusal } from './net/online';
 import { Predictor } from './net/predict';
 import type { ServerMessage, WireInput, WireMove } from './net/protocol';
 import { Tutorial } from './game/tutorial';
+import {
+  champion,
+  createCup,
+  entrantOf,
+  isOut,
+  matchesToSimulate,
+  MatchSim,
+  nextMatchOf,
+  recordResult,
+  roundName,
+  soloEntrants,
+  YOU,
+  type CupSetup,
+} from './game/cup';
 import { racketColumn } from './game/shots';
 import { buzzHit } from './input/haptics';
 import { Keyboard } from './input/keyboard';
@@ -39,6 +53,8 @@ import { PerfMeter } from './ui/perfMeter';
 import { loadPrefs, savePrefs } from './ui/prefs';
 import { QuickMenu } from './ui/quickMenu';
 import { RoomScreen } from './ui/roomScreen';
+import { CupScreen, type CupAction, type LiveScore } from './ui/cupScreen';
+import { loadCup, loadCupSetup, saveCup, saveCupSetup, type SavedCup } from './ui/cupStore';
 import { T } from './ui/strings';
 import { Zoom } from './ui/zoom';
 
@@ -74,6 +90,17 @@ const prefs = loadPrefs();
 menu.lastFormat = prefs.format;
 /** The room between the start menu and a match (seats, settings, characters). */
 const roomScreen = new RoomScreen(hudRoot);
+/**
+ * The Cup page, the cup you are playing (kept in the browser), and while one of its
+ * matches is on, which match it is and who is on court.
+ */
+const cupScreen = new CupScreen(hudRoot);
+let cupSave: SavedCup | null = loadCup();
+let cupMatch: string | null = null;
+let cupCast: Record<SeatId, string> | null = null;
+/** Matches on the other courts, played a slice per frame while the draw is shown. */
+const cupSims: MatchSim[] = [];
+let cupRedrawIn = 0;
 let room: Room | null = null;
 /** The hamburger menu: sound, music, graphics, zoom, and pause/restart/quit in a game. */
 const quick = new QuickMenu(hudRoot);
@@ -274,7 +301,9 @@ function startGame(config: GameConfig): void {
 
 /** Puts a game on court: the models, the HUD and the counters. */
 function beginGame(g: Game, config: GameConfig): void {
-  hud.setMenuLabel(config.mode === 'match' && room ? T.backToRoom : T.backToMenu);
+  const cupOn = cupMatch !== null && config.mode === 'match';
+  if (cupOn) hud.setResultButtons(T.backToDraw, null);
+  else hud.setResultButtons(T.playAgain, config.mode === 'match' && room ? T.backToRoom : T.backToMenu);
   ensureCast();
   tutorial = null;
   afterTutorial = null;
@@ -287,6 +316,11 @@ function beginGame(g: Game, config: GameConfig): void {
   hud.setMode(config.mode, config.level);
   showTeams();
   quick.setRestartable(!net);
+  if (cupOn && cupSave) {
+    const m = nextMatchOf(cupSave.cup, YOU);
+    const rival = m && entrantOf(cupSave.cup, m.a === YOU ? m.b : m.a);
+    if (m && rival) hud.announce(roundName(cupSave.cup, m.round).toUpperCase(), T.cupVs(rival.name));
+  }
   shuttleView.resetTrail();
   keyboard.takePresses();
   for (const v of [nearView, farView, nearMate, farMate]) {
@@ -347,7 +381,10 @@ quick.onRestart = () => {
 };
 /** Leaves a game: back to the room it came from, or to the start menu. */
 function leaveGame(): void {
-  const fromRoom = lastConfig?.mode === 'match' && room !== null;
+  const fromCup = cupMatch !== null;
+  const fromRoom = !fromCup && lastConfig?.mode === 'match' && room !== null;
+  cupMatch = null;
+  cupCast = null;
   if (net) {
     // The computer plays your seat until the match ends; you wait in the room.
     if (game && game.state !== 'over') online.send({ type: 'leave' });
@@ -359,14 +396,16 @@ function leaveGame(): void {
   tutorial = null;
   coach.hide();
   paused = false;
-  if (fromRoom) showRoom();
+  if (fromCup) showCup();
+  else if (fromRoom) showRoom();
   else showHome();
 }
 quick.onQuit = leaveGame;
 hud.onAgain = () => {
   (document.activeElement as HTMLElement | null)?.blur();
-  // Online, everyone gathers in the room again before the next match.
-  if (net) leaveGame();
+  // Online, everyone gathers in the room again before the next match; a cup goes back
+  // to its draw.
+  if (net || cupMatch) leaveGame();
   else if (lastConfig) startGame(lastConfig);
 };
 hud.onMenu = leaveGame;
@@ -377,11 +416,13 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
     if (quick.open) quick.setOpen(false);
     else if (roomScreen.visible) roomScreen.onBack();
+    else if (cupScreen.visible) cupScreen.onBack();
     else if (game && game.state !== 'over' && !menu.visible) quick.setOpen(true);
   } else if (e.code === 'Enter') {
     if (coach.finished && !quick.open) coach.onPlay();
     else if (hud.resultVisible) hud.onAgain();
     else if (roomScreen.visible && !roomScreen.typing) roomScreen.onStart();
+    else if (cupScreen.visible && cupSave && cupAction().kind === 'play') cupScreen.onPlay();
     else if (menu.visible) menu.start();
   }
 });
@@ -416,6 +457,7 @@ const [, characters] = await Promise.all([loadRooftop(scene, renderer), loadChar
 let crowd!: Crowd;
 /** Who plays each seat: the room's picks, or (without a room) you and a few defaults. */
 function castOf(): Record<SeatId, string> {
+  if (cupMatch && cupCast) return cupCast;
   const mine = room?.seats.find((x) => x.id === mySeat)?.character ?? prefs.character;
   const others = PEOPLE.map((p) => p.id).filter((id) => id !== mine);
   const cast: Record<SeatId, string> = { near0: mine, near1: others[2], far0: others[0], far1: others[1] };
@@ -463,6 +505,8 @@ const pictures = () => portraits(characters, PEOPLE.map((p) => p.id));
 
 /** The home screen, with your name and picture on the profile chip. */
 function showHome(): void {
+  const waiting = cupSave && !champion(cupSave.cup) ? nextMatchOf(cupSave.cup, YOU) : null;
+  menu.setCupLabel(waiting && cupSave ? T.cupResume(roundName(cupSave.cup, waiting.round)) : T.cupSub);
   menu.setProfile(prefs.name, portraits(characters, [prefs.character])[prefs.character]);
   menu.show(false);
 }
@@ -490,7 +534,7 @@ function showTeams(): void {
   const cast = castOf();
   const pics = portraits(characters, [...new Set(g.seats.map((seat) => cast[seat]))]);
   const face = (seat: SeatId) => {
-    const s = room?.seats.find((x) => x.id === seat);
+    const s = cupMatch ? undefined : room?.seats.find((x) => x.id === seat);
     const fallback = seat === mySeat ? prefs.name || T.you : (PEOPLE.find((p) => p.id === cast[seat])?.name ?? T.cpu);
     return { name: (s && (s.name || (s.human ? T.namePlaceholder : ''))) || fallback, picture: pics[cast[seat]], you: seat === mySeat };
   };
@@ -684,6 +728,159 @@ menu.onJoin = (code) => {
 };
 menu.onHowTo = () => quick.onHowTo();
 menu.onPractice = () => play(practiceConfig());
+menu.onCup = () => showCup();
+
+/** Every character in the cup, drawn as portraits for the draw. */
+const cupPictures = () => portraits(characters, [...new Set(cupSave!.cup.entrants.flatMap((e) => e.characters))]);
+
+/** What the draw's dock offers now. */
+function cupAction(): CupAction {
+  const cup = cupSave!.cup;
+  const champ = champion(cup);
+  if (champ) return { kind: 'done', youWon: champ.id === YOU, champion: champ.name };
+  const mine = nextMatchOf(cup, YOU);
+  // Your match can start whenever it is ready; the other courts wait while you play.
+  if (mine) {
+    const rival = entrantOf(cup, mine.a === YOU ? mine.b : mine.a)!;
+    return { kind: 'play', round: roundName(cup, mine.round), rival: rival.name };
+  }
+  if (isOut(cup, YOU) && !cupSave!.watching && !cupSims.length) return { kind: 'out' };
+  return cupSave!.watching ? { kind: 'watching' } : { kind: 'simulating' };
+}
+
+/** Starts the matches on other courts that are due (this round's, or every round when watching). */
+function queueCupSims(): void {
+  if (!cupSave || cupSims.length) return;
+  const cup = cupSave.cup;
+  for (const m of matchesToSimulate(cup, YOU, cupSave.watching)) cupSims.push(new MatchSim(cup, m.id, cupSave.nextSeed++));
+}
+
+/** The live scores of the matches on other courts. */
+function cupLive(): Map<string, LiveScore> {
+  return new Map(cupSims.map((sim) => [sim.matchId, sim.score]));
+}
+
+/** The Cup page: the draw of the cup in progress, or the setup for a new one. */
+function showCup(): void {
+  menu.hide();
+  roomScreen.hide();
+  if (!cupSave) {
+    cupScreen.showSetup(loadCupSetup());
+    return;
+  }
+  queueCupSims();
+  cupScreen.showDraw(cupSave.cup, YOU, cupPictures(), cupLive(), cupAction());
+}
+
+/**
+ * Plays the matches on other courts a slice per frame (a few milliseconds in all, so the
+ * page never stalls), counting their scores up on the draw, and records each as it ends.
+ */
+function stepCup(dt: number): void {
+  if (!cupSave || !cupScreen.visible || !cupSims.length) return;
+  const budget = 6 / cupSims.length;
+  for (const sim of cupSims) sim.run(budget);
+  finishCupSims(false);
+  cupRedrawIn -= dt;
+  if (cupRedrawIn <= 0 && cupSims.length) {
+    cupRedrawIn = 0.15;
+    cupScreen.updateLive(cupSave.cup, YOU, cupLive());
+  }
+}
+
+/** Records the simulated matches that have ended (all of them at once with `now`). */
+function finishCupSims(now: boolean): void {
+  const save = cupSave!;
+  let changed = false;
+  for (;;) {
+    for (let i = cupSims.length - 1; i >= 0; i--) {
+      const sim = cupSims[i];
+      if (now) sim.run();
+      const result = sim.result;
+      if (!result) continue;
+      recordResult(save.cup, sim.matchId, result.winner, result.games);
+      cupSims.splice(i, 1);
+      changed = true;
+    }
+    if (cupSims.length) break;
+    // A round done: the next one's computer matches follow on when watching to the end.
+    queueCupSims();
+    if (!now || !cupSims.length) break;
+  }
+  if (!changed) return;
+  saveCup(save);
+  cupScreen.showDraw(save.cup, YOU, cupPictures(), cupLive(), cupAction());
+  if (champion(save.cup) && !cupSims.length) {
+    crowd.cheer(0.8, 2.5);
+    audio.crowd('cheer', 0.8, 2.5);
+  }
+}
+
+cupScreen.onStart = (setup: CupSetup) => {
+  saveCupSetup(setup);
+  const seed = (Date.now() & 0x7fffffff) | 1;
+  const specs = soloEntrants(setup, { name: prefs.name, character: prefs.character }, seed);
+  cupSave = { cup: createCup(specs, setup.format, setup.match, seed), nextSeed: seed + 1, watching: false };
+  saveCup(cupSave);
+  showCup();
+};
+cupScreen.onPlay = () => {
+  const save = cupSave;
+  const m = save && nextMatchOf(save.cup, YOU);
+  if (!save || !m) return;
+  const me = entrantOf(save.cup, YOU)!;
+  const rival = entrantOf(save.cup, m.a === YOU ? m.b : m.a)!;
+  cupMatch = m.id;
+  cupCast = { near0: me.characters[0], near1: me.characters[1] ?? me.characters[0], far0: rival.characters[0], far1: rival.characters[1] ?? rival.characters[0] };
+  cupScreen.hide();
+  if (online.active) {
+    // A cup against the computer is played on your own.
+    online.leave();
+    room = null;
+  }
+  play({
+    mode: 'match',
+    level: rival.level,
+    match: save.cup.match,
+    format: save.cup.format,
+    seatLevels: { near1: me.level, far0: rival.level, far1: rival.level },
+  });
+};
+cupScreen.onSkip = () => finishCupSims(true);
+cupScreen.onWatch = () => {
+  cupSave!.watching = true;
+  saveCup(cupSave);
+  showCup();
+};
+cupScreen.onNew = () => {
+  cupSims.length = 0;
+  cupSave = null;
+  saveCup(null);
+  showCup();
+};
+cupScreen.onLeave = () => {
+  cupSims.length = 0;
+  cupSave = null;
+  saveCup(null);
+  cupScreen.hide();
+  showHome();
+};
+cupScreen.onBack = () => {
+  cupScreen.hide();
+  showHome();
+};
+
+/** Your cup match ended: its result goes into the draw. */
+function recordCupMatch(g: Game): void {
+  const save = cupSave;
+  const m = save && cupMatch ? save.cup.rounds.flat().find((x) => x.id === cupMatch) : null;
+  if (!save || !m || !g.match?.winner) return;
+  const rival = m.a === YOU ? m.b! : m.a!;
+  const youFirst = m.a === YOU;
+  const games = g.match.history.map((h): [number, number] => (youFirst ? [h.near, h.far] : [h.far, h.near]));
+  recordResult(save.cup, m.id, g.match.winner === 'near' ? YOU : rival, games);
+  saveCup(save);
+}
 
 /** An online match starts (or carries on, after a reconnect) from the server's state. */
 function startOnline(m: Extract<ServerMessage, { type: 'start' }>): void {
@@ -878,7 +1075,10 @@ function handleEvents(g: Game, events: GameEvent[]): GameEvent[] {
       audio.crowd('cheer', won ? 1 : 0.5, 4);
       if (won) particles.confetti();
       if (demo) setTimeout(() => startGame(lastConfig!), 3000);
-      else hud.showResult(flip ? g.match!.mirrored() : g.match!, stats);
+      else {
+        if (cupMatch) recordCupMatch(g);
+        hud.showResult(flip ? g.match!.mirrored() : g.match!, stats);
+      }
     }
   }
   return events;
@@ -1087,6 +1287,7 @@ renderer.setAnimationLoop(() => {
 
   // The room stages its line-up; otherwise the home screen's backdrop plays whenever no
   // match is on.
+  stepCup(dt);
   const lobby = !g && roomScreen.visible && !demo;
   const shown = g ?? (lobby ? null : stepAttract(dt));
   shuttleView.root.visible = shown !== null;
@@ -1135,9 +1336,9 @@ renderer.setAnimationLoop(() => {
   scoreboard.update(dt);
   ambience.update();
   music.update();
-  touch.setVisible(!!g && !paused && !menu.visible && !roomScreen.visible && !hud.resultVisible && g.state !== 'over');
+  touch.setVisible(!!g && !paused && !menu.visible && !roomScreen.visible && !cupScreen.visible && !hud.resultVisible && g.state !== 'over');
   quick.setInGame(!!g && g.state !== 'over');
-  document.body.classList.toggle('overlay', roomScreen.visible || hud.resultVisible);
+  document.body.classList.toggle('overlay', roomScreen.visible || cupScreen.visible || hud.resultVisible);
   hud.update(dt);
   (sky.material as THREE.ShaderMaterial).uniforms.uTime.value += dt;
   post.render(dt);

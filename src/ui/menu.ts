@@ -19,6 +19,7 @@ export class Menu {
   lastFormat: Format = 'singles';
   onRoom: (format: Format) => void = () => {};
   onPractice: () => void = () => {};
+  onCup: () => void = () => {};
   onHowTo: () => void = () => {};
   onResume: () => void = () => {};
   /** A full, well-formed room code was entered. */
@@ -38,6 +39,7 @@ export class Menu {
           <div class="menu-modes">
             <button type="button" class="mode-card" data-act="singles"><b>${T.singles}</b><span>${T.singlesSub}</span></button>
             <button type="button" class="mode-card" data-act="doubles"><b>${T.doubles}</b><span>${T.doublesSub}</span></button>
+            <button type="button" class="mode-card cup-card-home" data-act="cup"><b>🏆 ${T.cup}</b><span class="cup-sub">${T.cupSub}</span></button>
           </div>
           <div class="home-links">
             <button type="button" class="btn" data-act="practice">${T.practice}</button>
@@ -91,6 +93,10 @@ export class Menu {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'singles' || act === 'doubles' || act === 'practice') this.start(act);
       else if (act === 'profile') this.start();
+      else if (act === 'cup') {
+        this.hide();
+        this.onCup();
+      }
       else if (act === 'howto') {
         this.hide();
         this.onHowTo();
@@ -127,6 +133,11 @@ export class Menu {
     this.joinNote.hidden = !text;
     this.joinNote.textContent = text ?? '';
     this.joinNote.classList.toggle('warn', kind === 'warn');
+  }
+
+  /** The Cup card says whether a cup is waiting to be picked up. */
+  setCupLabel(text: string): void {
+    this.el.querySelector('.cup-sub')!.textContent = text;
   }
 
   /** Who you play as, on the profile chip. */

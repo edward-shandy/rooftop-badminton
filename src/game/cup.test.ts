@@ -13,6 +13,10 @@ import {
   seedLines,
   simulateComputerMatches,
   simulateMatch,
+  matchesToSimulate,
+  MatchSim,
+  soloEntrants,
+  YOU,
   type Cup,
   type EntrantSpec,
 } from './cup';
@@ -172,5 +176,58 @@ describe('Simulated matches', () => {
     // Out: the rest can be finished by the computer alone.
     simulateComputerMatches(cup, 9, true);
     expect(champion(cup)).not.toBeNull();
+  });
+});
+
+describe('Following a cup as a player', () => {
+  it('finishes the round you went out in, then waits until you choose to watch', () => {
+    const specs = soloEntrants({ format: 'singles', entrants: 8, match: QUICK, rivals: 'mixed' }, { name: 'Me', character: 'cat' }, 4);
+    const cup = createCup(specs, 'singles', QUICK, 4);
+    const play = (watching: boolean) => {
+      for (let guard = 0; guard < 20; guard++) {
+        const due = matchesToSimulate(cup, YOU, watching);
+        if (!due.length) return;
+        for (const m of due) {
+          const sim = new MatchSim(cup, m.id, guard * 10 + m.index);
+          sim.run();
+          recordResult(cup, m.id, sim.result!.winner, sim.result!.games);
+        }
+      }
+    };
+    play(false);
+    expect(currentRound(cup)).toBe(0); // only your quarter-final is left
+    const mine = nextMatchOf(cup, YOU)!;
+    recordResult(cup, mine.id, mine.a === YOU ? mine.b! : mine.a!);
+    play(false);
+    expect(champion(cup)).toBeNull();
+    expect(currentRound(cup)).toBe(1); // paused before the semi-finals
+    play(true);
+    expect(champion(cup)).not.toBeNull();
+  });
+
+  it('builds entrants in characters nobody else wears, with you first', () => {
+    for (const format of ['singles', 'doubles'] as const) {
+      const n = format === 'doubles' ? 12 : 16;
+      const list = soloEntrants({ format, entrants: n, match: QUICK, rivals: 'mixed' }, { name: 'Me', character: 'cat' }, 9);
+      expect(list).toHaveLength(n);
+      expect(list[0]).toMatchObject({ id: YOU, human: true });
+      const all = list.flatMap((e) => e.characters);
+      expect(new Set(all).size).toBe(all.length);
+      expect(list.filter((e) => e.level === 'hard').length).toBeGreaterThan(0);
+      expect(list.filter((e) => e.level === 'easy').length).toBeGreaterThan(0);
+    }
+  });
+
+  it('counts a sliced simulation up to the same result as one run straight through', () => {
+    const cup = createCup(specs(2, false), 'singles', QUICK, 3);
+    const sliced = new MatchSim(cup, 'r0m0', 77);
+    let slices = 0;
+    while (!sliced.done) {
+      sliced.run(1);
+      slices++;
+      expect(sliced.score.current ?? sliced.score.games.at(-1)).toBeTruthy();
+    }
+    expect(slices).toBeGreaterThan(1);
+    expect(sliced.result).toEqual(simulateMatch(cup, 'r0m0', 77));
   });
 });

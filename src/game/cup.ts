@@ -16,10 +16,57 @@
 import { Game, type Format, type Level } from './game';
 import type { MatchConfig } from './match';
 import { createRng } from './rng';
+import { PEOPLE } from './room';
 import { SIM_DT } from './shuttle';
 
 export const CUP_MIN = 2;
 export const CUP_MAX = 16;
+/** Doubles needs two characters a team and nobody twice: 12 teams fit the 27 characters. */
+export const CUP_MAX_DOUBLES = 12;
+/** Your entrant's id in a cup you play on your own. */
+export const YOU = 'you';
+
+/** How strong the computer entrants are: a spread (some Hard, some Easy) or all one level. */
+export type CupRivals = 'mixed' | Level;
+
+export interface CupSetup {
+  format: Format;
+  entrants: number;
+  match: MatchConfig;
+  rivals: CupRivals;
+}
+
+export const DEFAULT_CUP: CupSetup = { format: 'singles', entrants: 8, match: { pointsToWin: 21, bestOf: 1 }, rivals: 'mixed' };
+
+/** The most entrants a format allows. */
+export const cupMax = (format: Format) => (format === 'doubles' ? CUP_MAX_DOUBLES : CUP_MAX);
+
+/**
+ * The entrants of a cup you play against the computer: you (with a computer partner in
+ * doubles), and computer entrants in characters nobody else wears, named after them.
+ * With `rivals` 'mixed' the strongest third is Hard, the middle Normal and the rest Easy.
+ */
+export function soloEntrants(setup: CupSetup, you: { name: string; character: string }, seed: number): EntrantSpec[] {
+  const rng = createRng(seed ^ 0x5eed);
+  const n = Math.max(CUP_MIN, Math.min(cupMax(setup.format), setup.entrants));
+  const per = setup.format === 'doubles' ? 2 : 1;
+  const pool = PEOPLE.map((p) => p.id).filter((id) => id !== you.character);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const nameOf = (ids: string[]) => ids.map((id) => PEOPLE.find((p) => p.id === id)?.name ?? id).join(' & ');
+  const mine = per === 2 ? [you.character, pool.shift()!] : [you.character];
+  const partnerLevel: Level = setup.rivals === 'hard' ? 'hard' : 'normal';
+  const list: EntrantSpec[] = [{ id: YOU, name: you.name || 'You', characters: mine, human: true, level: partnerLevel }];
+  const others = n - 1;
+  for (let i = 0; i < others; i++) {
+    const level: Level = setup.rivals !== 'mixed' ? setup.rivals : i < Math.ceil(others / 3) ? 'hard' : i < Math.ceil((others * 2) / 3) ? 'normal' : 'easy';
+    const characters = pool.splice(0, per);
+    list.push({ id: `cpu${i}`, name: nameOf(characters), characters, human: false, level });
+  }
+  return list;
+}
 
 export interface Entrant {
   id: string;
@@ -267,40 +314,106 @@ export function isOut(cup: Cup, id: string): boolean {
 
 /** Most simulated seconds a match may take (a safety stop; real ones end long before). */
 const SIM_LIMIT = 60 * 60;
+const SIM_STEPS = SIM_LIMIT / SIM_DT;
 
 /**
- * Plays a match between two computer entrants with the game's own simulation, as fast as
- * it runs, and returns the winner and the games. A person in a simulated match (online,
- * after they left) is played by the computer at Normal.
+ * A match between two computer entrants, played with the game's own simulation (no
+ * drawing) a slice at a time, so a page can show its score running live without
+ * stalling. A person in a simulated match (online, after they left) is played by the
+ * computer at Normal.
  */
+export class MatchSim {
+  readonly matchId: string;
+  private readonly game: Game;
+  private readonly a: string;
+  private readonly b: string;
+  private steps = 0;
+
+  constructor(cup: Cup, matchId: string, seed: number) {
+    const m = matchById(cup, matchId);
+    const a = entrantOf(cup, m?.a ?? null);
+    const b = entrantOf(cup, m?.b ?? null);
+    if (!m || !a || !b) throw new Error(`match ${matchId} cannot be played`);
+    this.matchId = matchId;
+    this.a = a.id;
+    this.b = b.id;
+    const doubles = cup.format === 'doubles';
+    const levelOf = (e: Entrant): Level => (e.human ? 'normal' : e.level);
+    this.game = new Game(
+      {
+        mode: 'match',
+        level: levelOf(b),
+        match: cup.match,
+        format: cup.format,
+        humans: [],
+        seatLevels: doubles
+          ? { near0: levelOf(a), near1: levelOf(a), far0: levelOf(b), far1: levelOf(b) }
+          : { near0: levelOf(a), far0: levelOf(b) },
+      },
+      seed,
+    );
+  }
+
+  get done(): boolean {
+    return this.game.state === 'over' || this.steps >= SIM_STEPS;
+  }
+
+  /** Plays on for up to `ms` milliseconds of real time (or to the end without a limit). */
+  run(ms = Infinity): void {
+    const until = performance.now() + ms;
+    while (!this.done) {
+      for (let i = 0; i < 240 && !this.done; i++) {
+        this.game.step(SIM_DT, {});
+        this.steps++;
+      }
+      this.game.drain();
+      if (performance.now() >= until) return;
+    }
+  }
+
+  /** Finished games and the game in progress, as [a's points, b's points]. */
+  get score(): { games: [number, number][]; current: [number, number] | null } {
+    const m = this.game.match!;
+    const games = m.history.map((g): [number, number] => [g.near, g.far]);
+    return { games, current: m.over ? null : [m.score.near, m.score.far] };
+  }
+
+  /** The result, once done. A match that somehow never ended goes to whoever leads. */
+  get result(): { winner: string; games: [number, number][] } | null {
+    if (!this.done) return null;
+    const m = this.game.match!;
+    const nearWon = m.winner ? m.winner === 'near' : m.games.near * 100 + m.score.near >= m.games.far * 100 + m.score.far;
+    return { winner: nearWon ? this.a : this.b, games: this.score.games };
+  }
+}
+
+/** Plays a computer match to the end at once and returns the result. */
 export function simulateMatch(cup: Cup, matchId: string, seed: number): { winner: string; games: [number, number][] } | null {
-  const m = matchById(cup, matchId);
-  const a = entrantOf(cup, m?.a ?? null);
-  const b = entrantOf(cup, m?.b ?? null);
-  if (!m || !a || !b) return null;
-  const doubles = cup.format === 'doubles';
-  const levelOf = (e: Entrant): Level => (e.human ? 'normal' : e.level);
-  const game = new Game(
-    {
-      mode: 'match',
-      level: levelOf(b),
-      match: cup.match,
-      format: cup.format,
-      humans: [],
-      seatLevels: doubles
-        ? { near0: levelOf(a), near1: levelOf(a), far0: levelOf(b), far1: levelOf(b) }
-        : { near0: levelOf(a), far0: levelOf(b) },
-    },
-    seed,
-  );
-  const steps = SIM_LIMIT / SIM_DT;
-  for (let i = 0; i < steps && game.state !== 'over'; i++) game.step(SIM_DT, {});
-  game.drain();
-  const match = game.match!;
-  const games = match.history.map((g): [number, number] => [g.near, g.far]);
-  // A match that somehow never ended goes to whoever leads.
-  const nearWon = match.winner ? match.winner === 'near' : match.games.near + match.score.near >= match.games.far + match.score.far;
-  return { winner: nearWon ? a.id : b.id, games };
+  if (!matchById(cup, matchId)) return null;
+  const sim = new MatchSim(cup, matchId, seed);
+  sim.run();
+  return sim.result;
+}
+
+/** Whether a match is between computer entrants only. */
+export function computerOnly(cup: Cup, m: CupMatch): boolean {
+  return !entrantOf(cup, m.a)?.human && !entrantOf(cup, m.b)?.human;
+}
+
+/** The computer-only matches to play now: those of the round being played (or every one ready, with `all`). */
+export function computerMatchesDue(cup: Cup, all = false): CupMatch[] {
+  const round = currentRound(cup);
+  return playable(cup).filter((m) => (all || m.round === round) && computerOnly(cup, m));
+}
+
+/**
+ * The computer matches to play next for someone following the cup as `you`: this round's,
+ * or every round's when `watching` to the end. Once you are out, the round you went out
+ * in still finishes, then nothing more until you choose to watch.
+ */
+export function matchesToSimulate(cup: Cup, you: string, watching: boolean): CupMatch[] {
+  const lost = cup.rounds.flat().find((m) => m.winner && m.winner !== you && (m.a === you || m.b === you));
+  return computerMatchesDue(cup, watching).filter((m) => watching || !lost || m.round <= lost.round);
 }
 
 /**
@@ -311,9 +424,8 @@ export function simulateMatch(cup: Cup, matchId: string, seed: number): { winner
 export function simulateComputerMatches(cup: Cup, seed: number, all = false): CupMatch[] {
   const done: CupMatch[] = [];
   let s = seed;
-  const round = currentRound(cup);
   for (;;) {
-    const m = playable(cup).find((x) => (all || x.round === round) && !entrantOf(cup, x.a)!.human && !entrantOf(cup, x.b)!.human);
+    const m = computerMatchesDue(cup, all)[0];
     if (!m) return done;
     const result = simulateMatch(cup, m.id, s++)!;
     recordResult(cup, m.id, result.winner, result.games);
