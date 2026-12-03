@@ -2312,7 +2312,8 @@ body.overlay .hint {
 }
 
 .cup-top {
-  width: min(1100px, calc(100% - 70px));
+  /* Clear of the menu button in the top right corner, on both sides so it stays centred. */
+  width: min(1100px, calc(100% - 140px));
   display: flex;
   align-items: center;
   gap: 12px;
@@ -2331,6 +2332,39 @@ body.overlay .hint {
   font-size: 13px;
   font-weight: 700;
   opacity: 0.75;
+}
+
+.cup-leave-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cup-leave-ask[hidden] {
+  display: none;
+}
+
+.btn.small {
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
+.btn.danger {
+  background: var(--terracotta);
+  color: var(--cream);
+}
+
+/* The FPS read-out sits under the menu button: the panels in that corner start below it. */
+@media (min-width: 721px) and (min-height: 501px) {
+  body.perf-on .cup-preview {
+    margin-top: 34px;
+  }
+  body.perf-on .cup-draw {
+    margin-top: 30px;
+  }
 }
 
 .cup-leave {
@@ -2606,8 +2640,59 @@ body.overlay .hint {
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: space-around;
-  gap: 4px;
+}
+
+/* The preview's bracket lines, the same way as the draw's, finer. */
+.mini-pair {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.mini-slot {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 2px 0;
+}
+
+.mini-slot > * {
+  width: 100%;
+}
+
+.mini-round:not(.champion-col) .mini-slot::after,
+.mini-round:not(:first-child):not(.champion-col) .mini-slot::before,
+.mini-pair::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+
+.mini-round:not(.champion-col) .mini-slot::after {
+  top: calc(50% - 1px);
+  left: 100%;
+  width: 4px;
+  border-top: 2px solid rgba(110, 63, 38, 0.45);
+}
+
+.mini-matches > .mini-slot::after {
+  width: 8px !important;
+}
+
+.mini-round:not(:first-child):not(.champion-col) .mini-slot::before {
+  top: calc(50% - 1px);
+  right: 100%;
+  width: 4px;
+  border-top: 2px solid rgba(110, 63, 38, 0.45);
+}
+
+.mini-pair::after {
+  top: 25%;
+  bottom: 25%;
+  left: calc(100% + 3px);
+  border-left: 2px solid rgba(110, 63, 38, 0.45);
 }
 
 .mini-match {
@@ -2842,8 +2927,69 @@ body.overlay .hint {
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: space-around;
-  gap: 8px;
+}
+
+/*
+ * The bracket: every match sits in a slot, the two slots that feed one match of the next
+ * round share a pair, and lines run from each match to the middle of the gap, down (or up)
+ * to meet its partner's, and on into the match they lead to. Slots stretch to share the
+ * column, so a match always sits level with the two it comes from.
+ */
+.cup-tree {
+  --bracket: rgba(255, 241, 220, 0.85);
+}
+
+.cup-pair {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.cup-slot {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 5px 0;
+}
+
+.cup-slot > * {
+  width: 100%;
+}
+
+.cup-round:not(.champion-col) .cup-slot::after,
+.cup-round:not(:first-child):not(.champion-col) .cup-slot::before,
+.cup-pair::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+
+.cup-round:not(.champion-col) .cup-slot::after {
+  top: calc(50% - 1.5px);
+  left: 100%;
+  width: 11px;
+  border-top: 3px solid var(--bracket);
+}
+
+/* The final runs straight on to the champion. */
+.cup-matches > .cup-slot::after {
+  width: 22px !important;
+}
+
+.cup-round:not(:first-child):not(.champion-col) .cup-slot::before {
+  top: calc(50% - 1.5px);
+  right: 100%;
+  width: 11px;
+  border-top: 3px solid var(--bracket);
+}
+
+.cup-pair::after {
+  top: 25%;
+  bottom: 25%;
+  left: calc(100% + 9.5px);
+  border-left: 3px solid var(--bracket);
 }
 
 .cup-match {
@@ -2853,16 +2999,6 @@ body.overlay .hint {
   background: var(--cream);
   box-shadow: 0 3px 0 var(--brown);
   overflow: visible;
-}
-
-/* A line out to the next round. */
-.cup-round:not(.champion-col) .cup-match::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: -25px;
-  width: 22px;
-  border-top: 3px solid rgba(255, 241, 220, 0.75);
 }
 
 .cup-match.bye {

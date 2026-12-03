@@ -53,6 +53,10 @@ export class CupScreen {
           <h2 class="cup-title">🏆 ${T.cup}</h2>
           <span class="cup-info"></span>
           <button type="button" class="cup-leave" data-act="leave" hidden>${T.leaveCup}</button>
+          <span class="cup-leave-ask" hidden>${T.leaveCupAsk}
+            <button type="button" class="btn small danger" data-act="leave-yes">${T.leaveCupYes}</button>
+            <button type="button" class="btn small" data-act="leave-no">${T.leaveCupNo}</button>
+          </span>
         </header>
         <section class="cup-setup" hidden>
           <aside class="cup-hero">
@@ -83,8 +87,12 @@ export class CupScreen {
       const el = e.target as HTMLElement;
       const act = el.closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'back') this.onBack();
-      else if (act === 'leave') {
-        if (confirm(T.leaveCupConfirm)) this.onLeave();
+      // Leaving asks in the bar itself (a browser confirm box can be blocked).
+      else if (act === 'leave') this.askLeave(true);
+      else if (act === 'leave-no') this.askLeave(false);
+      else if (act === 'leave-yes') {
+        this.askLeave(false);
+        this.onLeave();
       } else if (act === 'play') this.onPlay();
       else if (act === 'skip') this.onSkip();
       else if (act === 'watch') this.onWatch();
@@ -120,12 +128,18 @@ export class CupScreen {
     if (this.setup && !this.setupEl.hidden) this.onStart({ ...this.setup, match: { ...this.setup.match } });
   }
 
+  private askLeave(on: boolean): void {
+    this.el.querySelector<HTMLElement>('.cup-leave-ask')!.hidden = !on;
+    this.leaveBtn.hidden = on;
+  }
+
   get visible(): boolean {
     return !this.el.hidden;
   }
 
   hide(): void {
     this.el.hidden = true;
+    this.el.querySelector<HTMLElement>('.cup-leave-ask')!.hidden = true;
   }
 
   /** The setup for a new cup, starting from `setup`, with who you play as. */
@@ -218,11 +232,12 @@ export class CupScreen {
       return seed ? `<i class="seed">${seed}</i>` : '<i></i>';
     };
     const cols = cup.rounds.map(
-      (round, r) => `<div class="mini-round"><small>${roundName(cup, r)}</small><div class="mini-matches">${round
-        .map((m) => (r === 0 ? `<div class="mini-match${m.bye ? ' bye' : ''}">${label(m.a)}${label(m.b)}</div>` : '<div class="mini-match"><i></i><i></i></div>'))
-        .join('')}</div></div>`,
+      (round, r) => `<div class="mini-round"><small>${roundName(cup, r)}</small><div class="mini-matches">${bracket(
+        round.map((m) => (r === 0 ? `<div class="mini-match${m.bye ? ' bye' : ''}">${label(m.a)}${label(m.b)}</div>` : '<div class="mini-match"><i></i><i></i></div>')),
+        'mini',
+      )}</div></div>`,
     );
-    cols.push(`<div class="mini-round"><small>${T.champion}</small><div class="mini-matches"><div class="mini-cup">🏆</div></div></div>`);
+    cols.push(`<div class="mini-round champion-col"><small>${T.champion}</small><div class="mini-matches"><div class="mini-slot"><div class="mini-cup">🏆</div></div></div></div>`);
     this.setupEl.querySelector('.cup-mini')!.innerHTML = cols.join('');
     this.setupEl.querySelector('.cup-preview-note')!.textContent = T.cupPreviewNote(cup.rounds.length, seedCount(cup.size, n), cup.size - n);
   }
@@ -260,13 +275,13 @@ export class CupScreen {
     const columns = cup.rounds.map(
       (round, r) => `<div class="cup-round${round.some((m) => m.a === you || m.b === you) ? ' yours' : ''}">
           <h3>${roundName(cup, r)}</h3>
-          <div class="cup-matches">${round.map((m) => this.matchCard(cup, m, you, live.get(m.id))).join('')}</div>
+          <div class="cup-matches">${bracket(round.map((m) => this.matchCard(cup, m, you, live.get(m.id))), 'cup')}</div>
         </div>`,
     );
     const champ = entrantOf(cup, cup.rounds[cup.rounds.length - 1][0].winner);
     columns.push(
-      `<div class="cup-round champion-col"><h3>${T.champion}</h3><div class="cup-matches"><div class="cup-trophy${champ?.id === you ? ' you' : ''}">
-        <span class="trophy">🏆</span>${champ ? `${this.faces(champ)}<b>${escapeHtml(champ.name)}</b>` : '<b>?</b>'}</div></div></div>`,
+      `<div class="cup-round champion-col"><h3>${T.champion}</h3><div class="cup-matches"><div class="cup-slot"><div class="cup-trophy${champ?.id === you ? ' you' : ''}">
+        <span class="trophy">🏆</span>${champ ? `${this.faces(champ)}<b>${escapeHtml(champ.name)}</b>` : '<b>?</b>'}</div></div></div></div>`,
     );
     this.drawEl.innerHTML = `<div class="cup-tree">${columns.join('')}</div>`;
     // Back to where it was scrolled (only if the new content moved it, so a scroll in
@@ -325,6 +340,18 @@ export class CupScreen {
     else html = `<p class="cup-result${a.youWon ? ' won' : ''}">${a.youWon ? T.cupYouWon : T.cupChampionIs(escapeHtml(a.champion))}</p><button type="button" class="btn primary" data-act="new">${T.cupNew}</button><button type="button" class="btn" data-act="back">${T.home}</button>`;
     this.dock.innerHTML = html;
   }
+}
+
+/**
+ * A round's matches as bracket slots: in pairs (the two that feed one match of the next
+ * round, joined by the bracket's lines), or a single slot for the final.
+ */
+function bracket(cards: string[], kind: 'cup' | 'mini'): string {
+  const slot = (card: string) => `<div class="${kind}-slot">${card}</div>`;
+  if (cards.length === 1) return slot(cards[0]);
+  const pairs: string[] = [];
+  for (let i = 0; i < cards.length; i += 2) pairs.push(`<div class="${kind}-pair">${slot(cards[i])}${slot(cards[i + 1])}</div>`);
+  return pairs.join('');
 }
 
 function levelTag(level: Level): string {

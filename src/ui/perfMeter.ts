@@ -19,6 +19,8 @@ export class PerfMeter {
 
   setVisible(on: boolean): void {
     this.el.hidden = !on;
+    // Pages with panels in that corner make room for it.
+    document.body.classList.toggle('perf-on', on);
   }
 
   /** The round trip to the online room's server, ms, or null when not online. */
