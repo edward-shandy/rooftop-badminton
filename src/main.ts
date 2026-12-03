@@ -438,6 +438,7 @@ addEventListener('keydown', (e) => {
     else if (hud.resultVisible) hud.onAgain();
     else if (roomScreen.visible && !roomScreen.typing) roomScreen.onStart();
     else if (cupScreen.visible && cupSave && !online.active && cupAction().kind === 'play') cupScreen.onPlay();
+    else if (cupScreen.visible && !cupSave && !online.active) cupScreen.startSetup();
     else if (menu.visible) menu.start();
   }
 });
@@ -800,7 +801,7 @@ function showCup(): void {
   menu.hide();
   roomScreen.hide();
   if (!cupSave) {
-    cupScreen.showSetup(loadCupSetup());
+    cupScreen.showSetup(loadCupSetup(), { name: prefs.name, picture: portraits(characters, [prefs.character])[prefs.character] });
     return;
   }
   queueCupSims();

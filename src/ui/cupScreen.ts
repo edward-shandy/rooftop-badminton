@@ -1,10 +1,11 @@
-// The Cup page. Before a cup: the setup (singles or doubles, how many entrants, match
-// length, how strong the computer is). During one: the draw, a knockout tree with every
+// The Cup page. Before a cup: the setup, a page of its own (on a laptop three columns: the
+// cup and who you play as, the choices as big cards, and a live preview of the draw with
+// its seeds and byes; on a phone the same stacked, with Make the draw kept at the bottom). During one: the draw, a knockout tree with every
 // entrant's portraits, seeds and game scores, the matches on other courts counting up
 // live, your next match lit up, and what to do next in the dock at the bottom. On a
 // laptop the rounds sit side by side; on a phone they scroll sideways, a round a screen.
 
-import { cupMax, CUP_MIN, drawSize, entrantOf, roundName, type Cup, type CupMatch, type CupRivals, type CupSetup, type Entrant, type LiveScore } from '../game/cup';
+import { createCup, cupMax, CUP_MIN, drawSize, entrantOf, roundName, seedCount, type Cup, type CupMatch, type CupRivals, type CupSetup, type Entrant, type LiveScore } from '../game/cup';
 import type { Level } from '../game/game';
 import { T } from './strings';
 
@@ -53,7 +54,21 @@ export class CupScreen {
           <span class="cup-info"></span>
           <button type="button" class="cup-leave" data-act="leave" hidden>${T.leaveCup}</button>
         </header>
-        <section class="cup-setup" hidden><div class="cup-card"></div></section>
+        <section class="cup-setup" hidden>
+          <aside class="cup-hero">
+            <span class="cup-hero-trophy">🏆</span>
+            <h1>${T.cup}</h1>
+            <p class="cup-lead">${T.cupLead}</p>
+            <ul class="cup-facts">${T.cupFacts.map((f) => `<li>${f}</li>`).join('')}</ul>
+            <div class="cup-you"><img alt="" /><span><small>${T.playingAs}</small><b></b></span></div>
+          </aside>
+          <div class="cup-options"></div>
+          <aside class="cup-preview">
+            <h3>${T.cupPreview}</h3>
+            <div class="cup-mini"></div>
+            <p class="cup-preview-note"></p>
+          </aside>
+        </section>
         <section class="cup-draw" hidden></section>
         <footer class="cup-dock" hidden></footer>
       </div>`,
@@ -77,10 +92,10 @@ export class CupScreen {
       else if (act === 'room') this.onRoom();
       else if (act === 'start' && this.setup) this.onStart({ ...this.setup, match: { ...this.setup.match } });
       const s = this.setup;
-      const chip = el.closest<HTMLElement>('.chips[data-key] button');
+      const chip = el.closest<HTMLElement>('.cup-options [data-key] [data-v]');
       if (chip && s) {
         const v = chip.dataset.v!;
-        const key = chip.parentElement!.dataset.key;
+        const key = chip.closest<HTMLElement>('[data-key]')!.dataset.key;
         if (key === 'format') {
           s.format = v as CupSetup['format'];
           s.entrants = Math.min(s.entrants, cupMax(s.format));
@@ -100,6 +115,11 @@ export class CupScreen {
     });
   }
 
+  /** Enter on the setup page: make the draw. */
+  startSetup(): void {
+    if (this.setup && !this.setupEl.hidden) this.onStart({ ...this.setup, match: { ...this.setup.match } });
+  }
+
   get visible(): boolean {
     return !this.el.hidden;
   }
@@ -108,62 +128,110 @@ export class CupScreen {
     this.el.hidden = true;
   }
 
-  /** The setup for a new cup, starting from `setup`. */
-  showSetup(setup: CupSetup): void {
+  /** The setup for a new cup, starting from `setup`, with who you play as. */
+  showSetup(setup: CupSetup, you: { name: string; picture: string | undefined }): void {
     this.setup = { ...setup, match: { ...setup.match } };
     this.el.hidden = false;
+    this.el.classList.add('setting-up');
     this.setupEl.hidden = false;
     this.drawEl.hidden = true;
-    this.dock.hidden = true;
+    this.dock.hidden = false;
     this.leaveBtn.hidden = true;
-    this.info.textContent = '';
+    this.info.textContent = T.cupSub;
+    const img = this.setupEl.querySelector<HTMLImageElement>('.cup-you img')!;
+    if (you.picture && img.src !== you.picture) img.src = you.picture;
+    this.setupEl.querySelector('.cup-you b')!.textContent = you.name || T.namePlaceholder;
     this.renderSetup();
   }
 
   private renderSetup(): void {
     const s = this.setup!;
-    const chips = (key: string, items: [string, string][], on: string) =>
-      `<div class="chips" data-key="${key}">${items.map(([v, label]) => `<button type="button" data-v="${v}" class="${v === on ? 'on' : ''}">${label}</button>`).join('')}</div>`;
+    const choices = (key: string, cols: number, items: [string, string, string][], on: string) =>
+      `<div class="cup-choices c${cols}" data-key="${key}" role="radiogroup">${items
+        .map(([v, title, sub]) => `<button type="button" class="cup-choice${v === on ? ' on' : ''}" data-v="${v}" role="radio" aria-checked="${v === on}"><b>${title}</b><span>${sub}</span></button>`)
+        .join('')}</div>`;
     const size = drawSize(s.entrants);
     const byes = size - s.entrants;
-    // Only the card's contents change, so it does not slide in again on every pick.
-    this.setupEl.querySelector('.cup-card')!.innerHTML = `
-        <p class="cup-lead">${T.cupLead}</p>
-        <div class="menu-row"><span>${T.cupEvent}</span>${chips('format', [['singles', T.singles], ['doubles', T.doubles]], s.format)}</div>
-        <div class="menu-row"><span>${s.format === 'doubles' ? T.cupTeams : T.cupPlayers}</span>
-          <div class="cup-stepper">
+    const doubles = s.format === 'doubles';
+    // Only the contents change, so nothing slides in again on every pick.
+    this.setupEl.querySelector('.cup-options')!.innerHTML = `
+      <section class="cup-opt">
+        <h3>${T.cupEvent}</h3>
+        ${choices('format', 2, [['singles', T.singles, T.cupSinglesSub], ['doubles', T.doubles, T.cupDoublesSub]], s.format)}
+      </section>
+      <section class="cup-opt">
+        <h3>${doubles ? T.cupTeams : T.cupPlayers}</h3>
+        <div class="cup-count">
+          <div class="cup-stepper big">
             <button type="button" data-step="-1" aria-label="${T.fewer}" ${s.entrants <= CUP_MIN ? 'disabled' : ''}>−</button>
             <b>${s.entrants}</b>
             <button type="button" data-step="1" aria-label="${T.more}" ${s.entrants >= cupMax(s.format) ? 'disabled' : ''}>+</button>
           </div>
+          <p>${T.cupCountNote(doubles, cupMax(s.format))}<br /><strong>${T.cupDrawNote(size, byes)}</strong></p>
         </div>
-        <p class="cup-note">${T.cupDrawNote(size, byes)}</p>
-        <div class="menu-row"><span>${T.cupLength}</span>${chips(
+      </section>
+      <section class="cup-opt">
+        <h3>${T.cupLength}</h3>
+        ${choices(
           'length',
+          3,
           [
-            ['11x1', T.cupQuick],
-            ['21x1', T.cupOneGame],
-            ['21x3', T.cupFull],
+            ['11x1', T.cupQuickTitle, T.cupQuick],
+            ['21x1', T.cupClassicTitle, T.cupOneGame],
+            ['21x3', T.cupFullTitle, T.cupFull],
           ],
           `${s.match.pointsToWin}x${s.match.bestOf}`,
-        )}</div>
-        <div class="menu-row"><span>${T.cupRivals}</span>${chips(
+        )}
+      </section>
+      <section class="cup-opt">
+        <h3>${T.cupRivals}</h3>
+        ${choices(
           'rivals',
+          4,
           [
-            ['mixed', T.cupMixed],
-            ['easy', T.level.easy],
-            ['normal', T.level.normal],
-            ['hard', T.level.hard],
+            ['mixed', T.cupMixed, T.cupMixedSub],
+            ['easy', T.level.easy, T.cupEasySub],
+            ['normal', T.level.normal, T.cupNormalSub],
+            ['hard', T.level.hard, T.cupHardSub],
           ],
           s.rivals,
-        )}</div>
-        <button type="button" class="btn primary cup-go" data-act="start">${T.cupStart}</button>`;
+        )}
+      </section>`;
+    this.renderPreview(s);
+    const length = s.match.bestOf === 3 ? T.cupFull : s.match.pointsToWin === 11 ? T.cupQuick : T.cupOneGame;
+    const rivals = s.rivals === 'mixed' ? T.cupMixed : T.level[s.rivals];
+    this.dock.innerHTML = `<p class="cup-summary">${doubles ? T.doubles : T.singles} · ${T.cupEntrantsShort(s.entrants)} · ${length} · ${T.cupRivals} ${rivals}</p>
+      <button type="button" class="btn primary cup-go" data-act="start">${T.cupStart} <kbd>Enter</kbd></button>`;
+  }
+
+  /**
+   * A miniature of the draw this setup makes: the first round's pairings with the seeds'
+   * places and the byes, and the rounds after it, so you can see what 3 or 11 players means.
+   */
+  private renderPreview(s: CupSetup): void {
+    const n = s.entrants;
+    const specs = Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: '', characters: [], human: false, level: 'normal' as Level, strength: n - i }));
+    const cup = createCup(specs, s.format, s.match, 7);
+    const label = (id: string | null) => {
+      if (id === null) return `<i class="bye">${T.bye}</i>`;
+      const seed = entrantOf(cup, id)?.seed;
+      return seed ? `<i class="seed">${seed}</i>` : '<i></i>';
+    };
+    const cols = cup.rounds.map(
+      (round, r) => `<div class="mini-round"><small>${roundName(cup, r)}</small><div class="mini-matches">${round
+        .map((m) => (r === 0 ? `<div class="mini-match${m.bye ? ' bye' : ''}">${label(m.a)}${label(m.b)}</div>` : '<div class="mini-match"><i></i><i></i></div>'))
+        .join('')}</div></div>`,
+    );
+    cols.push(`<div class="mini-round"><small>${T.champion}</small><div class="mini-matches"><div class="mini-cup">🏆</div></div></div>`);
+    this.setupEl.querySelector('.cup-mini')!.innerHTML = cols.join('');
+    this.setupEl.querySelector('.cup-preview-note')!.textContent = T.cupPreviewNote(cup.rounds.length, seedCount(cup.size, n), cup.size - n);
   }
 
   /** The draw, with live scores of matches on other courts and what to do next. */
   showDraw(cup: Cup, you: string, pictures: Record<string, string>, live: Map<string, LiveScore>, action: CupAction, online = false): void {
     this.pictures = pictures;
     this.el.hidden = false;
+    this.el.classList.remove('setting-up');
     this.setupEl.hidden = true;
     this.drawEl.hidden = false;
     this.dock.hidden = false;
