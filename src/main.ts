@@ -866,7 +866,8 @@ function showCup(): void {
  */
 function stepCup(dt: number): void {
   if (!cupSave || !cupScreen.visible || !cupSims.length || online.active) return;
-  const budget = 6 / cupSims.length;
+  // About 6 ms of every 16: the same pace when the draw is drawn at fewer frames a second.
+  const budget = Math.min(12, 6 * dt * 60) / cupSims.length;
   for (const sim of cupSims) sim.run(budget);
   finishCupSims(false);
   cupRedrawIn -= dt;
@@ -1458,11 +1459,26 @@ function stepAttract(dt: number): Game | null {
 /** When the last frame ran (frames stop while the tab is in the background). */
 let lastFrameAt = 0;
 
-renderer.setAnimationLoop(() => {
+/**
+ * Frames a second while a page covers the rooftop: the bit of scene that peeks out does
+ * not need 60, and phones stay cooler. Null: as fast as the screen goes.
+ */
+function frameCap(): number | null {
+  if (game) return null;
+  if (cupScreen.coversScene) return 20;
+  if (cupScreen.visible) return 30; // the draw, with the rooftop dimmed behind it
+  return null;
+}
+
+renderer.setAnimationLoop((time: number) => {
+  const cap = frameCap();
+  // Skipped frames add their time to the next one drawn (the clock keeps running).
+  if (cap && time - lastFrameAt < 1000 / cap - 4) return;
   lastFrameAt = performance.now();
   const raw = clock.getDelta();
   const dt = Math.min(raw, 0.1);
-  if (!document.hidden) {
+  // A capped frame rate is not the device struggling: leave the resolution alone.
+  if (!document.hidden && !cap) {
     adaptive.sample(raw);
     perf.setPing(online.connected ? online.rtt : null);
     perf.sample(raw, adaptive.pixelRatio);

@@ -3,7 +3,7 @@ import data from '../../shared/court.json';
 import type { Side } from '../game/court';
 import type { Swing } from '../game/rally';
 import { CONTACT_DELAY, SWING_TIME } from '../game/shots';
-import { Rig, wrapAngle, type CharacterAsset, type Look, type V } from './character';
+import { mergeRigid, Rig, wrapAngle, type CharacterAsset, type Look, type V } from './character';
 
 const PAL = data.palette;
 
@@ -135,6 +135,8 @@ export class PlayerView {
     strings.scale.set(0.8, 1.05, 1);
     for (const m of [handle, shaft, frame]) m.castShadow = true;
     this.racket.add(handle, shaft, frame, strings);
+    // Handle, shaft and frame as one draw call (the see-through strings stay apart).
+    mergeRigid(this.racket);
   }
 
   /** Adds the racket to the scene; call once after adding `root`. */
@@ -172,7 +174,7 @@ export class PlayerView {
       const m = o as THREE.Mesh;
       if (m.isMesh) {
         m.geometry.dispose();
-        (m.material as THREE.Material).dispose();
+        if (!m.userData.sharedMaterial) (m.material as THREE.Material).dispose();
       }
     });
     this.rig.dispose();

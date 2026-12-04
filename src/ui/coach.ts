@@ -125,18 +125,20 @@ export class Coach {
    * high enough for one. Null hides it.
    */
   ring(at: { x: number; y: number } | null, secondsLeft = 0, quality: Quality = 'good', smash = false): void {
+    // Called every frame: the page is only touched where something changed.
     if (!at || secondsLeft > RING_LEAD) {
-      this.ringEl.hidden = true;
+      if (!this.ringEl.hidden) this.ringEl.hidden = true;
       return;
     }
-    this.ringEl.hidden = false;
+    if (this.ringEl.hidden) this.ringEl.hidden = false;
     this.ringEl.style.transform = `translate(${at.x}px, ${at.y}px)`;
     const k = Math.max(0, secondsLeft) / RING_LEAD;
     this.closing.style.transform = `translate(-50%, -50%) scale(${1 + k * 2.2})`;
-    this.ringEl.className = `timing-ring ${quality}${secondsLeft <= 0.05 ? ' now' : ''}`;
+    const cls = `timing-ring ${quality}${secondsLeft <= 0.05 ? ' now' : ''}`;
+    if (this.ringEl.className !== cls) this.ringEl.className = cls;
     const label = smash ? T.smashChance : '';
     if (this.key.textContent !== label) this.key.textContent = label;
-    this.key.hidden = !label;
+    if (this.key.hidden !== !label) this.key.hidden = !label;
   }
 
   update(dt: number): void {

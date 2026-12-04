@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import characters from '../../shared/characters.json';
 
@@ -139,6 +140,7 @@ export async function loadKayKit(asset: CharacterAsset): Promise<void> {
     out.scales[b] = KAY_HEIGHT / (box.max.y - box.min.y);
   });
   propNames.forEach((n, i) => {
+    mergeRigid(props[i].scene);
     props[i].scene.traverse((o) => {
       o.userData.shared = true; // geometry and materials belong to every copy
       o.castShadow = true;
@@ -146,6 +148,110 @@ export async function loadKayKit(asset: CharacterAsset): Promise<void> {
     out.props.set(n, props[i].scene);
   });
   asset.kaykit = out;
+}
+
+/**
+ * Bakes a rigid prop (an animal head is dozens of fur tufts, spines and whiskers; Icy's head
+ * a piece per colour) into as few meshes as it can, in the prop's own frame. It all rides
+ * one bone, so it looks the same, but each piece was a draw call of its own, twice with
+ * shadows, for every player and every frame. Plain colour materials become one mesh whose
+ * colour, roughness, metalness and glow go per vertex (see `surfaceMaterial`); anything
+ * else merges with the pieces sharing its material; what does not merge stays as it was.
+ */
+export function mergeRigid(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  const toRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const inRoot = (m: THREE.Mesh) => new THREE.Matrix4().multiplyMatrices(toRoot, m.matrixWorld);
+  const plain = new Map<string, THREE.Mesh[]>();
+  const shared = new Map<string, THREE.Mesh[]>();
+  const add = (map: Map<string, THREE.Mesh[]>, key: string, m: THREE.Mesh) => map.set(key, [...(map.get(key) ?? []), m]);
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh || Array.isArray(mesh.material) || mesh.morphTargetInfluences) return;
+    const g = mesh.geometry;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    const maps = mat.map || mat.normalMap || mat.roughnessMap || mat.metalnessMap || mat.emissiveMap || mat.aoMap || mat.alphaMap || mat.bumpMap;
+    if (mat.type === 'MeshStandardMaterial' && !maps && !mat.transparent && mat.opacity === 1 && !g.attributes.color && g.attributes.normal) {
+      add(plain, `${mat.side}|${mat.flatShading}`, mesh);
+    } else add(shared, `${mat.uuid}|${Object.keys(g.attributes).sort().join(',')}|${g.index ? 'i' : 'n'}`, mesh);
+  });
+  const replace = (meshes: THREE.Mesh[], geometry: THREE.BufferGeometry | null, material: THREE.Material) => {
+    if (!geometry) return;
+    const one = new THREE.Mesh(geometry, material);
+    one.name = `${meshes[0].name}_merged`;
+    one.castShadow = meshes.some((m) => m.castShadow);
+    // Per-vertex surface materials are kept for every rig: not this one's to free.
+    if (material.name === 'prop_surface') one.userData.sharedMaterial = true;
+    root.add(one);
+    // (Their geometry was never drawn, and pieces can share one, so nothing to free.)
+    for (const m of meshes) m.removeFromParent();
+  };
+  for (const meshes of plain.values()) {
+    if (meshes.length < 2) continue;
+    const indexed = meshes.every((m) => m.geometry.index);
+    const geoms = meshes.map((m) => {
+      const src = m.geometry.clone().applyMatrix4(inRoot(m));
+      const g = new THREE.BufferGeometry();
+      const flat = indexed ? src : src.index ? src.toNonIndexed() : src;
+      g.setAttribute('position', flat.attributes.position);
+      g.setAttribute('normal', flat.attributes.normal);
+      if (indexed) g.setIndex(src.index);
+      const mat = m.material as THREE.MeshStandardMaterial;
+      const n = g.attributes.position.count;
+      const color = new Float32Array(n * 3);
+      const surf = new Float32Array(n * 2);
+      const glow = new Float32Array(n * 3);
+      const e = mat.emissive.clone().multiplyScalar(mat.emissiveIntensity);
+      for (let i = 0; i < n; i++) {
+        color.set([mat.color.r, mat.color.g, mat.color.b], i * 3);
+        surf.set([mat.roughness, mat.metalness], i * 2);
+        glow.set([e.r, e.g, e.b], i * 3);
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+      g.setAttribute('surf', new THREE.BufferAttribute(surf, 2));
+      g.setAttribute('glow', new THREE.BufferAttribute(glow, 3));
+      return g;
+    });
+    const first = meshes[0].material as THREE.MeshStandardMaterial;
+    replace(meshes, mergeGeometries(geoms, false), surfaceMaterial(first.side, first.flatShading));
+  }
+  for (const meshes of shared.values()) {
+    if (meshes.length < 2) continue;
+    const geoms = meshes.map((m) => m.geometry.clone().applyMatrix4(inRoot(m)));
+    replace(meshes, mergeGeometries(geoms, false), meshes[0].material as THREE.Material);
+  }
+  // Groups left empty by the merge go too.
+  const empty: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    if (o !== root && !(o as THREE.Mesh).isMesh && o.children.length === 0) empty.push(o);
+  });
+  for (const o of empty) o.removeFromParent();
+}
+
+/**
+ * A standard material taking its colour (`color`), roughness and metalness (`surf`) and
+ * glow (`glow`) from each vertex, so pieces of many plain colours draw as one.
+ */
+const surfaceMaterials = new Map<string, THREE.MeshStandardMaterial>();
+function surfaceMaterial(side: THREE.Side, flatShading: boolean): THREE.MeshStandardMaterial {
+  const key = `${side}|${flatShading}`;
+  let mat = surfaceMaterials.get(key);
+  if (mat) return mat;
+  mat = new THREE.MeshStandardMaterial({ vertexColors: true, side, flatShading, roughness: 1, metalness: 0 });
+  mat.name = 'prop_surface';
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', 'attribute vec2 surf;\nattribute vec3 glow;\nvarying vec2 vSurf;\nvarying vec3 vGlow;\n#include <common>')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;\nvGlow = glow;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', 'varying vec2 vSurf;\nvarying vec3 vGlow;\n#include <common>')
+      .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = vGlow;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurf.x;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurf.y;');
+  };
+  mat.customProgramCacheKey = () => 'prop_surface';
+  surfaceMaterials.set(key, mat);
+  return mat;
 }
 
 export type V = [number, number, number];
@@ -265,7 +371,7 @@ export class Rig {
       if (!m.isMesh || m.userData.shared) return;
       if ((m as THREE.SkinnedMesh).isSkinnedMesh) (m as THREE.SkinnedMesh).skeleton.dispose();
       else if (!m.userData.sharedGeometry) m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
+      if (!m.userData.sharedMaterial) (m.material as THREE.Material).dispose();
     });
     this.mixer.stopAllAction();
   }
@@ -432,6 +538,8 @@ export class Rig {
       m.castShadow = true;
       cap.add(m);
     }
+    // One draw call instead of four (13 capped people watch every match).
+    mergeRigid(cap);
     // (The model has no parent yet, so its world space is its own scaled space; the cap,
     // parentless too, lives in that same space until attach() converts it.)
     cap.position.copy(centre);
@@ -520,6 +628,7 @@ function headband(color: string): THREE.Group {
     m.castShadow = true;
     band.add(m);
   }
+  mergeRigid(band);
   band.position.set(0, 0.6, 0.02);
   band.rotation.x = -0.14;
   return band;

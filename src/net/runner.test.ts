@@ -69,6 +69,10 @@ describe('Online cups', () => {
     const ann = Object.values(byPlace).findIndex((l) => l[0]?.cid === 'ann');
     expect(ann).toBeGreaterThanOrEqual(0);
     r.matchReady('ann', clock.now);
+    // Saying it again sends nothing more (a client repeating it must not flood everyone).
+    const cups = sent.filter((s) => s.m.type === 'cup').length;
+    for (let i = 0; i < 5; i++) r.matchReady('ann', clock.now);
+    expect(sent.filter((s) => s.m.type === 'cup').length).toBe(cups);
     const cupMsg = sent.filter((s) => s.m.type === 'cup').at(-1)!.m as Extract<ServerMessage, { type: 'cup' }>;
     const counting = Object.entries(cupMsg.ready).find(([, [ready]]) => ready === 1);
     expect(counting?.[1]).toEqual([1, expect.any(Number)]);

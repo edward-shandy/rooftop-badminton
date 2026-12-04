@@ -129,6 +129,8 @@ export class Runner {
       const people = this.peopleIn(cup, m);
       if (!people.includes(cid)) continue;
       const ready = this.readyFor.get(id) ?? new Set<string>();
+      // Saying it again changes nothing (and must not set off a message to everyone each time).
+      if (ready.has(cid)) continue;
       ready.add(cid);
       this.readyFor.set(id, ready);
       if (people.every((p) => ready.has(p))) this.startsAt.set(id, now);

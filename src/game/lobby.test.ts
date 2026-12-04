@@ -11,7 +11,8 @@ describe('Cup lobbies', () => {
     joinLobby(lobby, { id: 'b', name: 'Bo', character: 'cat' });
     expect(lobby.people[1].character).not.toBe('cat'); // taken by Ann
     expect(canStart(lobby, 'a')).toBe(false);
-    applyLobbyEdit(lobby, 'b', { kind: 'ready', ready: true });
+    expect(applyLobbyEdit(lobby, 'b', { kind: 'ready', ready: true })).toBe(true);
+    expect(applyLobbyEdit(lobby, 'b', { kind: 'ready', ready: true })).toBe(false); // nothing new to tell anyone
     expect(readiness(lobby)).toEqual({ ready: 1, of: 1 });
     expect(canStart(lobby, 'b')).toBe(false); // only the host starts
     expect(canStart(lobby, 'a')).toBe(true);

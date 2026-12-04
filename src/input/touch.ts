@@ -90,7 +90,9 @@ export class TouchControls {
 
   /** Hide while a menu covers the game. */
   setVisible(on: boolean): void {
-    this.root.hidden = !(on && this.shown);
+    // Called every frame: only touch the page when it changes.
+    const hidden = !(on && this.shown);
+    if (this.root.hidden !== hidden) this.root.hidden = hidden;
   }
 
   private show(): void {

@@ -104,6 +104,7 @@ export function applyLobbyEdit(lobby: Lobby, by: string, edit: LobbyEdit): boole
   switch (edit?.kind) {
     case 'name':
       if (typeof e.name !== 'string') return false;
+      if (cleanName(e.name.slice(0, 64)) === me.name) return false;
       me.name = cleanName(e.name.slice(0, 64));
       return true;
     case 'character':
@@ -112,7 +113,7 @@ export function applyLobbyEdit(lobby: Lobby, by: string, edit: LobbyEdit): boole
       return true;
     case 'ready':
       // The host starts the cup instead of getting ready.
-      if (by === lobby.host) return false;
+      if (by === lobby.host || me.ready === (e.ready === true)) return false;
       me.ready = e.ready === true;
       return true;
     case 'team': {

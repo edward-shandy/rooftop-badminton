@@ -155,7 +155,8 @@ export class Hud {
       this.rally.textContent = text;
       bump(this.rally);
     }
-    this.best.textContent = T.best(best);
+    const bestText = T.best(best);
+    if (this.best.textContent !== bestText) this.best.textContent = bestText;
   }
 
   setScore(match: Match, serving: boolean): void {
@@ -195,7 +196,7 @@ export class Hud {
     const auto = this.hint.querySelector<HTMLElement>('.auto')!;
     const text = show && autoIn !== null && autoIn <= 3 ? T.autoServe(Math.ceil(autoIn)) : '';
     if (auto.textContent !== text) auto.textContent = text;
-    auto.hidden = !text;
+    if (auto.hidden !== !text) auto.hidden = !text;
   }
 
   /** Big bouncy call-out over the net for the player's notable hits. */

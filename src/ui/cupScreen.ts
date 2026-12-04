@@ -433,6 +433,14 @@ export class CupScreen {
       this.dock.innerHTML = `<p class="cup-summary">${status}</p><button type="button" class="btn ${mine?.ready ? '' : 'primary'} cup-go" data-act="ready">${mine?.ready ? T.lobbyUnready : T.lobbyGetReady} <kbd>Enter</kbd></button>`;
   }
 
+  /**
+   * Whether a page that hides nearly all of the rooftop is up (the setup or the lobby):
+   * the scene behind it need not be drawn at full speed.
+   */
+  get coversScene(): boolean {
+    return this.visible && (!this.setupEl.hidden || !this.lobbyEl.hidden);
+  }
+
   /** Whether the lobby page is up (Enter: ready, or start for the host). */
   get lobbyShown(): boolean {
     return this.visible && !this.lobbyEl.hidden;
